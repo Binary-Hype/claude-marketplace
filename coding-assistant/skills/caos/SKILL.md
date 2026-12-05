@@ -53,7 +53,7 @@ Parse the argument and the user's message:
 
 | Input | Card reference | Project |
 |-------|----------------|---------|
-| Key such as `CA-142`, `COS-227` (`[A-Z][A-Z0-9]+-\d+`) | the key | from the card |
+| Key such as `CA-142`, `CAOS-227` (`[A-Z][A-Z0-9]+-\d+`) | the key | from the card |
 | Card link: `os.codeaeffchen.de/cards/CA-142` or any CAOS page with `?card=CA-142` | the key in the URL | from the card |
 | Project link without a card: `os.codeaeffchen.de/projects/<project-id>` (also `/planning`, `/settings`, … below it) | none, so create one | the `<project-id>` in the URL |
 | Anything else / nothing | none, so create one | **unknown, ask the user** |
@@ -65,7 +65,7 @@ Parse the argument and the user's message:
 1. Determine the project.
    - **Project link given:** use the project id from the URL and confirm it exists with `get-project`. If it does not resolve, treat the project as unknown.
    - **Otherwise:** always ask the user which project the task is for, even when the repository looks like an obvious match. Never pick the project on your own. Call `list-projects`, then ask with AskUserQuestion:
-     - Offer exactly **two** project suggestions, shown as `KEY – Name`. The first is the best repository match, marked "(Recommended)" (match the folder name, the remote URL and the project key in existing branch names such as `feature/COS-…`). The second is the next most likely project.
+     - Offer exactly **two** project suggestions, shown as `KEY – Name`. The first is the best repository match, marked "(Recommended)" (match the folder name, the remote URL and the project key in existing branch names such as `feature/CAOS-…`). The second is the next most likely project.
      - Say in the question that the user can choose "Other" to **paste a CAOS link or type the project name or key** themselves.
      - Resolve an "Other" answer: a project link gives the project id, a card link or card key gives that card's project (via `get-card`), and a name or key is matched against `list-projects`. If it matches no project or several, ask again.
 2. Draft a short title and a description from the user's request: what should change and why, as Markdown. Pick the card `type`: `bug` for defects, `task` otherwise (`story`/`epic` only when the user says so).
@@ -116,10 +116,10 @@ Branch naming convention:
 | `bug` | `fix/` |
 | everything else | `feature/` |
 
-- `<CARD-KEY>` exactly as in CAOS (`COS-227`), followed by an **underscore**.
+- `<CARD-KEY>` exactly as in CAOS (`CAOS-227`), followed by an **underscore**.
 - `<short-slug>`: 2–4 English words in lowercase kebab-case that sum up the card. Translate a German title, don't transliterate it. ASCII only.
 
-Examples: `feature/COS-227_timeline-start-date`, `feature/COS-177_card-filters-mcp`, `fix/COS-181_close-button-scrolls`.
+Examples: `feature/CAOS-227_timeline-start-date`, `feature/CAOS-177_card-filters-mcp`, `fix/CAOS-181_close-button-scrolls`.
 
 Before inventing a name, glance at the repo's existing branches (`git branch -a --sort=-committerdate | head -20`). If the repo clearly follows a different pattern for feature branches, follow the repo. Bug cards always use `fix/`, even where older branches used `bugfix/`.
 
@@ -212,11 +212,11 @@ Stop the timer only after a merge. If the flow stops before it (conflicts, faili
 ## Final Report
 
 ```
-Card:    COS-227 Timeline start date  → Testing
-Branch:  feature/COS-227_timeline-start-date
+Card:    CAOS-227 Timeline start date  → Testing
+Branch:  feature/CAOS-227_timeline-start-date
 Commit:  a1b2c3d Add start date to project timeline
 PR:      https://github.com/org/repo/pull/93  (merged, deploying)
-Timer:   stopped, 1h 25m on COS-227
+Timer:   stopped, 1h 25m on CAOS-227
 ```
 
 If the flow stopped early (conflicts, failing checks, rejected push), report the step it stopped at, where the card is now, and that the timer is still running.
