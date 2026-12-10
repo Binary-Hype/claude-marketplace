@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|Write|Bash|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/protect-archidekt-auth.js",
+            "timeout": 5
+          }
+        ],
+        "description": "Keep the Archidekt login out of the session: block access to the archidekt CLI credentials, running 'archidekt login', and direct calls to Archidekt's auth endpoints"
+      }
+    ]
+  }
+}

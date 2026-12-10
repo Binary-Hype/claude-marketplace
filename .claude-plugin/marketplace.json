@@ -1,6 +1,6 @@
 {
     "name": "binary-hype-dev",
-    "description": "Developer productivity plugins by Binary Hype — specialized skills, subagents, and hooks for professional software engineering workflows.",
+    "description": "Plugins by Binary Hype — specialized skills, subagents, and hooks for professional software engineering workflows, plus Magic: The Gathering deck tools.",
     "owner": {
         "name": "Tobias Kokesch",
         "email": "hallo@binary-hype.com"
@@ -48,6 +48,28 @@
                 "kanban"
             ],
             "category": "developer-tools"
+        },
+        {
+            "name": "mtg-assistant",
+            "source": "./mtg-assistant",
+            "description": "Magic: The Gathering assistant. Manages Archidekt decks through the archidekt CLI: full card list, adding and removing cards, quantities and printings, while a hook keeps the Archidekt login token out of the session.",
+            "version": "0.1.0",
+            "author": {
+                "name": "Tobias Kokesch",
+                "email": "hallo@binary-hype.com"
+            },
+            "homepage": "https://github.com/Binary-Hype/claude-marketplace",
+            "repository": "https://github.com/Binary-Hype/claude-marketplace",
+            "license": "GPL-3.0",
+            "keywords": [
+                "mtg",
+                "magic-the-gathering",
+                "deckbuilding",
+                "commander",
+                "edh",
+                "archidekt"
+            ],
+            "category": "productivity"
         }
     ]
 }

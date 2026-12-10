@@ -1,0 +1,20 @@
+{
+    "name": "mtg-assistant",
+    "version": "0.1.0",
+    "description": "Magic: The Gathering assistant. Manages Archidekt decks through the archidekt CLI: reads the full card list, adds and removes cards, changes quantities and printings. A hook keeps the Archidekt login token out of the Claude session.",
+    "author": {
+        "name": "Tobias Kokesch",
+        "email": "hallo@binary-hype.com"
+    },
+    "homepage": "https://github.com/Binary-Hype/claude-marketplace",
+    "repository": "https://github.com/Binary-Hype/claude-marketplace",
+    "license": "GPL-3.0",
+    "keywords": [
+        "mtg",
+        "magic-the-gathering",
+        "deckbuilding",
+        "commander",
+        "edh",
+        "archidekt"
+    ]
+}

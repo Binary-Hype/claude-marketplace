@@ -9,6 +9,7 @@ This is a marketplace repository for Claude Code plugins created by Binary Hype 
 ### Plugins
 
 1. **coding-assistant** - Lean coding assistance focused on code quality, security, and correctness
+2. **mtg-assistant** - Magic: The Gathering assistant; manages Archidekt decks through the `archidekt` CLI
 
 ## Plugin: coding-assistant
 
@@ -95,6 +96,21 @@ A lean coding assistant providing expert guidance on code quality, security, and
 5. **large-file-blocker** (inline): PreToolUse hook that blocks creation of files exceeding 800 lines. Suggests splitting into smaller modules.
 
 
+## Plugin: mtg-assistant
+
+**Location:** `./mtg-assistant`
+**Version:** 0.1.0
+
+Magic: The Gathering assistant. Scope is MTG in general; the first skill manages Archidekt decks.
+
+### Skills
+
+1. **archidekt**: Reads and changes the user's Archidekt decks through the `archidekt` CLI (separate project `archidekt-cli`, which wraps Archidekt's undocumented web API). Gets the full card list (private decks included), adds and removes cards, changes quantities and swaps printings, singly or as one all-or-nothing batch (`apply`). Preflights the CLI and its login, asks before changes Claude proposed itself, removals the user didn't name and batches over five changes, and never runs `archidekt login` or touches the CLI's credentials.
+
+### Hooks
+
+1. **protect-archidekt-auth.js**: PreToolUse hook that keeps the Archidekt login out of the session. Blocks Read/Edit/Write/Grep/Glob and Bash access to `~/.config/archidekt/` and any `archidekt/credentials.json`, running `archidekt login` (the user logs in in their own terminal), and direct calls to `archidekt.com/api/rest-auth/`. Best effort, fails open on malformed input.
+
 ## Project Conventions
 
 When working with this codebase:
@@ -143,6 +159,7 @@ When working with this codebase:
 - Humanizer (AI Writing Detection, Text Editing)
 - Code Visualization (Dependency Graph, Architecture Overview)
 - Codeäffchen OS (CAOS) Card Workflow (Kanban, Branch, PR, Deploy)
+- Magic: The Gathering (Archidekt Deck Management)
 
 ## Notes for AI Assistants
 

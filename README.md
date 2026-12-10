@@ -12,6 +12,9 @@ Inside Claude Code, run:
 
 # 2. Install the coding-assistant plugin
 /plugin install coding-assistant@binary-hype-dev
+
+# Optional: Magic: The Gathering tools
+/plugin install mtg-assistant@binary-hype-dev
 ```
 
 That's it. Skills, subagents, and hooks are all active immediately.
@@ -64,6 +67,12 @@ Subagents are used automatically by Claude when relevant:
 
 - **code-review** — PHP code reviewer, auto-detects Laravel and Shopware 6
 - **security-scanner** — OWASP Top 10, framework-specific checks
+
+## mtg-assistant (v0.1.0)
+
+Magic: The Gathering tools.
+
+**Archidekt** — `/archidekt`: reads your full deck list (private decks too), adds and removes cards, changes quantities and swaps printings. Needs the separate `archidekt` CLI. You log in once in your own terminal with `archidekt login`; a hook keeps the token out of Claude's session.
 
 ## License
 
