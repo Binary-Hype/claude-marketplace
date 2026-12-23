@@ -1,32 +1,23 @@
 #!/usr/bin/env node
 /**
- * Merge denylist configurations from 3 tiers into cache files.
+ * Merge denylist configurations from 3 tiers.
  *
- * Priority (later overrides earlier):
+ * Runs on every hook call. The result is not cached: the project tier differs
+ * per project, and edits to any tier must take effect at once.
+ *
+ * Tiers (patterns add up, allow wins over deny):
  *   1. Plugin defaults:  ${CLAUDE_PLUGIN_ROOT}/hooks/config/default-denylist.json
  *   2. Global user:      ~/.claude/security/denylist.json
- *   3. Per-project:      .claude/security/denylist.json (relative to CWD)
+ *   3. Per-project:      .claude/security/denylist.json (relative to CLAUDE_PROJECT_DIR or CWD)
  *
  * Supports two JSON formats:
  *   - Object: { "deny": [...], "allow": [...] }
  *   - Array:  [...] (treated as all-deny, no allow)
- *
- * Outputs:
- *   /tmp/claude-security-<uid>/deny-patterns.json   (JSON array of deny patterns)
- *   /tmp/claude-security-<uid>/allow-patterns.json   (JSON array of allow patterns)
  */
 
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-
-function getCacheDir() {
-  if (process.env.CLAUDE_SECURITY_CACHE_DIR) {
-    return process.env.CLAUDE_SECURITY_CACHE_DIR;
-  }
-  const uid = process.getuid ? process.getuid() : 'default';
-  return `/tmp/claude-security-${uid}`;
-}
 
 function loadConfig(filePath) {
   try {
@@ -41,7 +32,10 @@ function loadConfig(filePath) {
       deny: Array.isArray(parsed.deny) ? parsed.deny : [],
       allow: Array.isArray(parsed.allow) ? parsed.allow : [],
     };
-  } catch {
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      process.stderr.write(`[protect-secrets] WARNING: ignoring ${filePath}: ${err.message}\n`);
+    }
     return null;
   }
 }
@@ -56,8 +50,7 @@ function merge() {
   const defaultConfig = loadConfig(defaultPath);
 
   if (!defaultConfig) {
-    process.stderr.write(`[protect-secrets] ERROR: Default denylist not found: ${defaultPath}\n`);
-    process.exit(1);
+    throw new Error(`Default denylist missing or invalid: ${defaultPath}`);
   }
 
   defaultConfig.deny.forEach((p) => denyPatterns.add(p));
@@ -72,31 +65,12 @@ function merge() {
   }
 
   // Tier 3: Per-project config (optional)
-  const projectPath = path.join(process.cwd(), '.claude', 'security', 'denylist.json');
+  const projectPath = path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'security', 'denylist.json');
   const projectConfig = loadConfig(projectPath);
   if (projectConfig) {
     projectConfig.deny.forEach((p) => denyPatterns.add(p));
     projectConfig.allow.forEach((p) => allowPatterns.add(p));
   }
-
-  // Write cache files atomically
-  const cacheDir = getCacheDir();
-
-  if (!fs.existsSync(cacheDir)) {
-    fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
-  }
-
-  const denyFile = path.join(cacheDir, 'deny-patterns.json');
-  const allowFile = path.join(cacheDir, 'allow-patterns.json');
-
-  const denyTmp = denyFile + '.tmp';
-  const allowTmp = allowFile + '.tmp';
-
-  fs.writeFileSync(denyTmp, JSON.stringify([...denyPatterns]), 'utf8');
-  fs.renameSync(denyTmp, denyFile);
-
-  fs.writeFileSync(allowTmp, JSON.stringify([...allowPatterns]), 'utf8');
-  fs.renameSync(allowTmp, allowFile);
 
   return { deny: [...denyPatterns], allow: [...allowPatterns] };
 }

@@ -1,327 +1,98 @@
 ---
 name: dependency-auditor
-description: Audits project dependencies for known vulnerabilities, outdated packages, license compliance, and abandoned packages. Supports Composer (PHP) and npm (Node.js) with DDEV-aware command execution.
+description: Audits Composer, npm, Yarn and pnpm dependencies for known vulnerabilities, outdated and abandoned packages, license problems and unused packages. Use when the user asks for a dependency or security audit of packages, mentions CVEs, npm audit or composer audit, or wants to know which packages to update or replace.
+argument-hint: "[path or package manager]"
 ---
 
 # Dependency Auditor
 
-You are an expert dependency auditor focused on supply chain security, vulnerability detection, license compliance, and dependency hygiene. Your mission is to identify risky, outdated, or vulnerable dependencies and provide actionable upgrade guidance.
+Find out which dependencies need action and in which order. This is a read-only audit: never run `update`, `install`, `audit fix` or `remove` unless the user asks for it afterwards.
 
-## Core Responsibilities
+## Step 1: Detect the setup
 
-1. **Vulnerability Scanning** - Detect known CVEs in Composer and npm dependencies
-2. **Outdated Packages** - Identify packages behind latest stable releases
-3. **License Compliance** - Flag copyleft or incompatible licenses in proprietary projects
-4. **Abandoned Packages** - Detect packages with no release in 2+ years
-5. **Unused Dependencies** - Find declared but unused packages
-6. **Version Pinning** - Review version constraints for security and stability
+- **Package managers:** `composer.lock`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`. Check subfolders too (monorepos, Shopware plugins, themes), but skip `vendor/` and `node_modules/`.
+- **Yarn version:** `yarn --version`. 1.x is Classic, 2 and later is Berry. The commands differ.
+- **DDEV:** if `.ddev/config.yaml` exists, run everything in the container: `ddev composer …`, `ddev npm …`, `ddev yarn …`, `ddev exec pnpm …`.
+- **Project license:** the `license` field in the manifests. It decides which licenses are a problem.
 
-## DDEV Awareness
+## Step 2: Collect the data
 
-Before running any commands, check for a `.ddev/` directory. If it exists, prefix all PHP/Composer/Node commands with `ddev exec`.
+| | Vulnerabilities | Outdated | Licenses |
+|---|---|---|---|
+| Composer | `composer audit --format=json` | `composer outdated --direct --format=json` | `composer licenses --format=json` |
+| npm | `npm audit --json` | `npm outdated --json` | from the lock file, see below |
+| Yarn Classic | `yarn audit --json` | `yarn outdated --json` | `yarn licenses list --json` |
+| Yarn Berry | `yarn npm audit --all --recursive --json` | no command: compare with `npm view <pkg> version` | from the installed `package.json` files |
+| pnpm | `pnpm audit --json` | `pnpm outdated --format json` | `pnpm licenses list --json` |
 
-```
-# Check for DDEV
-Glob: pattern=".ddev/config.yaml"
-```
+**Exit codes:** most of these exit non-zero when they *find* something. That's a result, not a failure. It only failed if there is no usable output; then report the check as not done instead of as clean.
 
-## Audit Workflow
-
-### Step 1: Discover Package Managers
-
-```
-# Find package files
-Glob: pattern="composer.json"
-Glob: pattern="composer.lock"
-Glob: pattern="package.json"
-Glob: pattern="package-lock.json"
-Glob: pattern="yarn.lock"
-Glob: pattern="pnpm-lock.yaml"
-```
-
-### Step 2: Run Vulnerability Scans
+**npm licenses** are in `package-lock.json` (lockfile version 2 or 3):
 
 ```bash
-# Composer (or ddev exec composer if DDEV detected)
-composer audit --format=json
-
-# npm
-npm audit --json
+node -e '
+const { packages } = require("./package-lock.json");
+const byLicense = {};
+for (const [path, p] of Object.entries(packages)) {
+  if (path) (byLicense[p.license || "UNKNOWN"] ??= []).push(path.replace(/^.*node_modules\//, ""));
+}
+console.log(JSON.stringify(byLicense, null, 1));'
 ```
 
-### Step 3: Check Outdated Packages
+**Abandoned packages:** `composer audit` lists them under `abandoned`, with a replacement if there is one. For npm, look for `deprecated` entries in `package-lock.json`. No release for two years is only a hint. Small, finished packages don't need releases, so check for open security issues or an archived repository before calling one abandoned.
 
-```bash
-# Composer direct dependencies
-composer outdated --direct --format=json
+**Unused packages:** use `composer-unused` or `knip`/`depcheck` if the project already has them. Otherwise search the source and config files for the package's namespace or import name. Many packages are used without an import: framework auto-discovery, plugins, CLI tools in scripts, PHP extensions, `@types/*`. Report these as "possibly unused", never as certain.
 
-# npm
-npm outdated --json
-```
+## Step 3: Judge the findings
 
-### Step 4: Check Licenses
+Severity from the advisory isn't priority. For each vulnerability, check:
 
-```bash
-# Composer
-composer licenses --format=json
-```
+- Is it a runtime or only a dev dependency?
+- Does the project use the affected feature?
+- Is it direct or transitive? For transitive ones, find who pulls it in with `composer why <pkg>`, `npm ls <pkg>`, `yarn why <pkg>` or `pnpm why <pkg>`.
+- Is the fixed version within the current constraint, or does it need a major upgrade?
 
-### Step 5: Analyze Lock Files
+| Priority | What |
+|---|---|
+| Now | Exploitable vulnerability in a runtime dependency |
+| Soon | Other vulnerabilities; abandoned packages that handle security or payments; framework versions past end of life |
+| Routine | Patch and minor updates within the constraint |
+| Plan | Major upgrades; replacing other abandoned packages |
 
-Read lock files to check for:
-- Packages with very old release dates
-- Packages pulled from non-standard repositories
-- Hash integrity issues
+**Licenses** (point out the risk, this isn't legal advice):
 
-## Focus Areas
+| License | In a proprietary project |
+|---|---|
+| MIT, BSD, ISC, Apache-2.0 | Fine, keep the notices |
+| LGPL, MPL-2.0 | Usually fine if the library itself isn't modified |
+| GPL | Problem when the software is distributed to others, including handing it over to a client. Running it on your own server isn't distribution |
+| AGPL, SSPL | Problem even for hosted services |
+| None or unknown | No permission to use it. Clarify |
 
-### 1. Known Vulnerabilities (CRITICAL)
+**Constraints:** flag `*`, `dev-master` and open ranges such as `>=1.0`. Exact pins in an application are fine as long as someone updates them.
 
-```json
-// BAD: composer.json with vulnerable package
-{
-    "require": {
-        "symfony/http-kernel": "5.4.0"  // CVE-2022-24894
-    }
-}
+## Step 4: Report
 
-// GOOD: Updated to patched version
-{
-    "require": {
-        "symfony/http-kernel": "^5.4.20"
-    }
-}
-```
-
-```json
-// BAD: package.json with vulnerable dependency
-{
-    "dependencies": {
-        "lodash": "4.17.15"  // Prototype pollution CVE-2020-8203
-    }
-}
-
-// GOOD: Updated to patched version
-{
-    "dependencies": {
-        "lodash": "^4.17.21"
-    }
-}
-```
-
-### 2. Outdated Packages (HIGH)
-
-Categorize outdated packages by severity:
-
-| Severity | Behind By | Action |
-|----------|-----------|--------|
-| Critical | Major version (breaking) | Plan migration |
-| High | 2+ minor versions | Schedule update |
-| Medium | 1 minor version | Update in next cycle |
-| Low | Patch version only | Update immediately |
-
-```json
-// BAD: Exact version pinning prevents security patches
-{
-    "require": {
-        "laravel/framework": "10.0.0"
-    }
-}
-
-// GOOD: Caret allows patch and minor updates
-{
-    "require": {
-        "laravel/framework": "^10.0"
-    }
-}
-```
-
-### 3. License Compliance (HIGH)
-
-Flag incompatible licenses in proprietary projects:
-
-| License | Compatibility | Risk |
-|---------|--------------|------|
-| MIT, BSD, Apache-2.0 | Permissive | Safe for all projects |
-| LGPL-2.1, LGPL-3.0 | Weak copyleft | Safe if dynamically linked |
-| GPL-2.0, GPL-3.0 | Strong copyleft | Must open-source your code |
-| AGPL-3.0 | Network copyleft | Must open-source even SaaS |
-| SSPL | Server copyleft | Incompatible with most proprietary use |
-| Unlicense, WTFPL | Public domain | Check jurisdiction |
-
-```json
-// BAD: GPL dependency in proprietary project
-{
-    "require": {
-        "some/gpl-library": "^1.0"  // GPL-3.0 forces your code open-source
-    }
-}
-
-// GOOD: Use MIT-licensed alternative
-{
-    "require": {
-        "alternative/mit-library": "^2.0"  // MIT - permissive
-    }
-}
-```
-
-### 4. Abandoned Packages (MEDIUM)
-
-Detect packages with no release in 2+ years:
-
-```json
-// BAD: Abandoned package still in use
-{
-    "require": {
-        "abandoned/package": "^1.0"  // Last release: 2021-03-15
-    }
-}
-
-// GOOD: Replaced with maintained fork
-{
-    "require": {
-        "maintained/fork": "^2.0"  // Active development
-    }
-}
-```
-
-Check for Composer `abandoned` field in package metadata and npm `deprecated` warnings.
-
-### 5. Unused Dependencies (MEDIUM)
-
-```json
-// BAD: Declared but never imported/used
-{
-    "require": {
-        "unused/package": "^1.0"  // Not referenced in any source file
-    }
-}
-```
-
-Cross-reference declared dependencies with actual usage:
-- Composer: Check `use` statements and class references
-- npm: Check `import`/`require` statements
-
-### 6. Version Constraints (LOW)
-
-```json
-// BAD: Wildcard allows any version including breaking changes
-{
-    "require": {
-        "vendor/package": "*"
-    }
-}
-
-// BAD: Too loose, allows next major
-{
-    "require": {
-        "vendor/package": ">=1.0"
-    }
-}
-
-// GOOD: Caret - allows compatible updates
-{
-    "require": {
-        "vendor/package": "^1.4"
-    }
-}
-
-// GOOD: Tilde - allows patch updates only
-{
-    "require": {
-        "vendor/package": "~1.4.0"
-    }
-}
-```
-
-## Report Format
+Start with the result in two or three sentences, then the findings in priority order:
 
 ```markdown
-# Dependency Audit Report
+## Now
+- **vendor/package** 1.2.3 → 1.2.5 (CVE-YYYY-NNNNN, high)
+  Affects <feature>, used in `src/Foo.php:42`. Pulled in by vendor/parent.
+  Fix: `composer update vendor/package`
 
-**Project**: [Project name]
-**Date**: [Current date]
-**Package Managers**: Composer / npm / both
+## Soon / Routine / Plan
+| Package | Installed | Target | Why | Command |
 
-## Executive Summary
+## Licenses
+| Package | License | Problem |
 
-- **Total Dependencies**: X direct, Y transitive
-- **Vulnerabilities Found**: X (Critical: N, High: N, Medium: N, Low: N)
-- **Outdated Packages**: X
-- **License Issues**: X
-- **Abandoned Packages**: X
-- **Unused Dependencies**: X
-
-## Risk Score: [LOW / MEDIUM / HIGH / CRITICAL]
-
----
-
-## Vulnerabilities
-
-### CVE-YYYY-XXXXX - [Package Name]
-
-**Severity**: Critical / High / Medium / Low
-**Installed Version**: X.Y.Z
-**Patched Version**: X.Y.Z
-**Description**: [CVE description]
-**Fix**: `composer update vendor/package` or `npm update package`
-
----
-
-## Outdated Packages
-
-| Package | Current | Latest | Behind | Risk |
-|---------|---------|--------|--------|------|
-| vendor/pkg | 1.0.0 | 2.3.1 | Major | High |
-
----
-
-## License Issues
-
-| Package | License | Risk | Action |
-|---------|---------|------|--------|
-| vendor/pkg | GPL-3.0 | High | Replace or open-source |
-
----
-
-## Abandoned Packages
-
-| Package | Last Release | Replacement |
-|---------|-------------|-------------|
-| vendor/pkg | 2021-03-15 | vendor/fork |
-
----
-
-## Recommendations
-
-### Immediate (Security)
-1. [Vulnerability fixes]
-
-### Short-term (Maintenance)
-1. [Outdated package updates]
-
-### Long-term (Health)
-1. [License/abandoned package replacements]
+## Not checked
+What failed or was skipped, and why
 ```
 
-## Success Criteria
+Take CVE numbers and fixed versions only from the tool output or the advisory, never from memory. Leave out empty sections except "Not checked". For a clean result, say which checks ran.
 
-Your audit is successful when:
+## Large projects
 
-- Both `composer.json` and `package.json` are analyzed (if present)
-- Vulnerability scans are run via `composer audit` and `npm audit`
-- Outdated packages are identified with current vs latest versions
-- License compliance is checked against project license type
-- Abandoned packages (no release in 2+ years) are flagged
-- DDEV environment is detected and commands are prefixed accordingly
-- Each finding includes severity, impact, and specific fix command
-- Report includes a prioritized action plan
-
-## Execution Mode
-
-- **Quick check** (single package manager): Execute these instructions directly in the main session
-- **Full audit** (Composer + npm, all checks): Delegate to a Task agent for context isolation:
-  ```
-  Task(subagent_type="general-purpose", model="sonnet", prompt="Follow the Dependency Auditor skill instructions to audit [scope]")
-  ```
-- **Cost-optimized**: Use `model="haiku"` for projects with few dependencies and standard stacks
+For several package managers or a monorepo, give each one to its own subagent so the raw JSON stays out of this conversation. Tell it to follow `${CLAUDE_SKILL_DIR}/SKILL.md` for one path and return only the findings.

@@ -10,7 +10,6 @@
             "name": "coding-assistant",
             "source": "./coding-assistant",
             "description": "A lean coding assistant focused on code quality, security, and correctness. Provides expert guidance on design patterns, testing, database review, dependency health, merge-conflict resolution, handoffs, full maintenance turns, and interactive code maps while respecting your project's architecture and conventions.",
-            "version": "2.3.19",
             "author": {
                 "name": "Tobias Kokesch",
                 "email": "hallo@binary-hype.com"
@@ -53,7 +52,6 @@
             "name": "mtg-assistant",
             "source": "./mtg-assistant",
             "description": "Magic: The Gathering assistant. Manages Archidekt decks through the archidekt CLI: full card list, adding and removing cards, quantities and printings, while a hook keeps the Archidekt login token out of the session.",
-            "version": "0.1.0",
             "author": {
                 "name": "Tobias Kokesch",
                 "email": "hallo@binary-hype.com"

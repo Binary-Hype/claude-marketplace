@@ -113,56 +113,29 @@ EOF
 }
 
 # =============================================================================
-# Cache file output
+# Output
 # =============================================================================
 
-@test "writes deny-patterns.json to cache dir" {
-  run_merge_denylist
-  [ "$status" -eq 0 ]
-  [ -f "$CACHE_DIR/deny-patterns.json" ]
-  # Verify it's valid JSON containing .env
-  local content
-  content=$(cat "$CACHE_DIR/deny-patterns.json")
-  [[ "$content" == *".env"* ]]
-}
-
-@test "writes allow-patterns.json to cache dir" {
-  run_merge_denylist
-  [ "$status" -eq 0 ]
-  [ -f "$CACHE_DIR/allow-patterns.json" ]
-  local content
-  content=$(cat "$CACHE_DIR/allow-patterns.json")
-  [[ "$content" == *".env.example"* ]]
-}
-
-@test "deduplicates deny patterns across tiers" {
-  # Global config also has .env (already in defaults)
+@test "deduplicates patterns across tiers" {
   cat > "$HOME/.claude/security/denylist.json" << 'EOF'
-{"deny": [".env", "custom-secret"], "allow": []}
+{"deny": [".env", "custom-secret"], "allow": [".env.example"]}
 EOF
   run_merge_denylist
   [ "$status" -eq 0 ]
-  # Count occurrences of ".env" in the deny array (cache file is a flat JSON array)
-  local count
-  count=$(node -e "const d=JSON.parse(require('fs').readFileSync('$CACHE_DIR/deny-patterns.json','utf8'));console.log(d.filter(p=>p==='.env').length)")
-  [ "$count" -eq 1 ]
+  [ "$(node -e 'console.log(JSON.parse(process.argv[1]).deny.filter(p=>p===".env").length)' "$output")" -eq 1 ]
+  [ "$(node -e 'console.log(JSON.parse(process.argv[1]).allow.filter(p=>p===".env.example").length)' "$output")" -eq 1 ]
 }
 
-@test "deduplicates allow patterns across tiers" {
-  cat > "$HOME/.claude/security/denylist.json" << 'EOF'
-{"deny": [], "allow": [".env.example"]}
-EOF
+@test "warns about a malformed config and keeps the defaults" {
+  echo '{"deny": [' > "$HOME/.claude/security/denylist.json"
   run_merge_denylist
   [ "$status" -eq 0 ]
-  local count
-  count=$(node -e "const d=JSON.parse(require('fs').readFileSync('$CACHE_DIR/allow-patterns.json','utf8'));console.log(d.filter(p=>p==='.env.example').length)")
-  [ "$count" -eq 1 ]
+  [[ "$output" == *"WARNING: ignoring"* ]]
+  [[ "$output" == *'".env"'* ]]
 }
 
-@test "no .tmp files remain after merge (atomic write)" {
+@test "leaves no cache files behind" {
   run_merge_denylist
   [ "$status" -eq 0 ]
-  local tmp_count
-  tmp_count=$(find "$CACHE_DIR" -name '*.tmp' | wc -l | tr -d ' ')
-  [ "$tmp_count" -eq 0 ]
+  [ -z "$(ls -A "$CACHE_DIR")" ]
 }

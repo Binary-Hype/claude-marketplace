@@ -20,6 +20,9 @@ setup_base() {
 
   # Set plugin root for hooks
   export CLAUDE_PLUGIN_ROOT="$REPO_ROOT"
+
+  # Settings of the surrounding session must not leak into the tests
+  unset CLAUDE_PROJECT_DIR CLAUDE_MAX_FILE_LINES
 }
 
 teardown_base() {
@@ -33,55 +36,47 @@ run_secret_hook() {
   run bash -c 'printf "%s" "$1" | CLAUDE_SECURITY_CACHE_DIR="$CLAUDE_SECURITY_CACHE_DIR" CLAUDE_PLUGIN_ROOT="$CLAUDE_PLUGIN_ROOT" HOME="$HOME" node "$2/hooks/protect-secrets.js"' _ "$payload" "$REPO_ROOT"
 }
 
-# Run the large file blocker inline hook
+# Run protect-secrets.js for a Bash command
+run_secret_bash() {
+  run_secret_hook "$(node -e 'console.log(JSON.stringify({tool_name:"Bash",tool_input:{command:process.argv[1]}}))' -- "$1")"
+}
+
+# Run the large file blocker
 run_file_size_blocker() {
   local payload="$1"
-  run bash -c 'printf "%s" "$1" | node -e "let d=\"\";process.stdin.on(\"data\",c=>d+=c);process.stdin.on(\"end\",()=>{try{const i=JSON.parse(d);const c=i.tool_input?.content||\"\";const n=c.split(\"\\n\").length;if(n>800){process.stderr.write(\"[Hook] BLOCKED: File has \"+n+\" lines (max 800). Split into smaller modules.\\n\");process.exit(2)}}catch{}})"' _ "$payload"
+  run bash -c 'printf "%s" "$1" | node "$2/hooks/large-file-blocker.js"' _ "$payload" "$REPO_ROOT"
 }
 
-# --- protect-credentials.sh helpers ---
+# --- protect-credentials.js helpers ---
 
-# Extract and run the Phase 1 gate-check script from protect-credentials.sh
-# Returns "true" or "false" on stdout
-run_credential_gate() {
-  local payload="$1"
-  local src="$REPO_ROOT/hooks/protect-credentials.sh"
-  local gate_script
-  gate_script=$(mktemp)
-
-  # Verify expected anchor (fail clearly if script structure changed)
-  if ! sed -n '23p' "$src" | grep -q 'function shellSplit'; then
-    echo "ERROR: protect-credentials.sh structure changed, gate extraction failed" >&2
-    rm -f "$gate_script"
-    return 1
-  fi
-
-  # Extract Phase 1 Node.js (lines 23-60) and fix bash single-quote escaping:
-  # In the source, a JS single-quote char "'" is bash-encoded as "'"'"'"
-  sed -n '23,60p' "$src" | sed "s/\"'\"'\"'\"/\"'\"/g" > "$gate_script"
-  run bash -c 'printf "%s" "$1" | node "$2"' _ "$payload" "$gate_script"
-  rm -f "$gate_script"
-}
-
-# Extract and run the credential scanner from protect-credentials.sh
-# Accepts git-diff-formatted text on $1, returns JSON {found, findings}
+# Run the scanner on a unified diff; prints JSON {found, findings}
 run_credential_scanner() {
-  local diff_text="$1"
-  local src="$REPO_ROOT/hooks/protect-credentials.sh"
-  local scanner_script
-  scanner_script=$(mktemp)
+  run node -e '
+    const { addedLines, scan } = require(process.argv[1] + "/hooks/lib/credential-scanner");
+    const findings = scan(addedLines(process.argv[2]));
+    console.log(JSON.stringify({ found: findings.length > 0, findings }));
+  ' -- "$REPO_ROOT" "$1"
+}
 
-  # Verify expected anchor (fail clearly if script structure changed)
-  if ! sed -n '73p' "$src" | grep -q 'CREDENTIAL_PATTERNS'; then
-    echo "ERROR: protect-credentials.sh structure changed, scanner extraction failed" >&2
-    rm -f "$scanner_script"
-    return 1
-  fi
+# Run the whole hook for command $1 in directory $2, as tool $3 (default Bash)
+run_credential_hook() {
+  local payload
+  payload=$(node -e '
+    const [command, cwd, tool] = process.argv.slice(1);
+    console.log(JSON.stringify({ tool_name: tool, cwd, tool_input: { command } }));
+  ' -- "$1" "$2" "${3:-Bash}")
+  run bash -c 'printf "%s" "$1" | node "$2/hooks/protect-credentials.js"' _ "$payload" "$REPO_ROOT"
+}
 
-  # Extract Phase 2 scanner Node.js (lines 73-172)
-  sed -n '73,172p' "$src" > "$scanner_script"
-  run bash -c 'printf "%s" "$1" | node "$2"' _ "$diff_text" "$scanner_script"
-  rm -f "$scanner_script"
+# Create a git repo with one commit in $1
+make_repo() {
+  mkdir -p "$1"
+  git -C "$1" init -q
+  git -C "$1" config user.email test@example.com
+  git -C "$1" config user.name test
+  printf '<?php\n' > "$1/a.php"
+  git -C "$1" add -A
+  git -C "$1" commit -qm init
 }
 
 # --- merge-denylist.js helper ---
@@ -91,8 +86,8 @@ run_credential_scanner() {
 run_merge_denylist() {
   local project_dir="${1:-$TEST_TMPDIR}"
   local plugin_root="${2:-$REPO_ROOT}"
-  run bash -c 'cd "$1" && CLAUDE_SECURITY_CACHE_DIR="$2" CLAUDE_PLUGIN_ROOT="$3" HOME="$4" node "$5/hooks/lib/merge-denylist.js"' \
-    _ "$project_dir" "$CACHE_DIR" "$plugin_root" "$HOME" "$REPO_ROOT"
+  run bash -c 'cd "$1" && CLAUDE_PLUGIN_ROOT="$2" HOME="$3" node "$4/hooks/lib/merge-denylist.js"' \
+    _ "$project_dir" "$plugin_root" "$HOME" "$REPO_ROOT"
 }
 
 # --- utils.js helper ---

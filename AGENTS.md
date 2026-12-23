@@ -14,34 +14,34 @@ This is a marketplace repository for Claude Code plugins created by Binary Hype 
 ## Plugin: coding-assistant
 
 **Location:** `./coding-assistant`
-**Version:** 2.3.19
+**Version:** see `.claude-plugin/plugin.json`
 
 A lean coding assistant providing expert guidance on code quality, security, and correctness.
 
 ### Skills
 
-1. **quality-check**: Quality screen for code changes covering design pattern appropriateness, readability, SOLID/DRY principles, common performance anti-patterns, and dead code. Defaults to scanning unstaged git changes; accepts explicit file paths or diff ranges as alternative scope. Diff-level only — not a full performance audit and not a full-codebase dead-code pipeline.
+1. **quality-check**: Quality screen for code changes covering design pattern appropriateness, readability, SOLID/DRY principles, common performance anti-patterns, and dead code. Defaults to unstaged git changes plus untracked files; accepts explicit file paths or diff ranges as alternative scope. Diff-level only — not a full performance audit and not a full-codebase dead-code pipeline.
 
-2. **test-generator**: Generates comprehensive tests using Pest syntax with Laravel testing helpers. Creates feature tests, unit tests, factories, and test data with proper assertions and mocking.
+2. **test-generator**: Writes and runs Laravel tests with Pest in the style of the project's existing suite: checks the framework, conventions and test database first, picks the behaviours worth testing, runs the tests and reports bugs instead of weakening assertions.
 
 3. **api-design**: REST API design patterns including resource naming, status codes, pagination, filtering, error responses, versioning, and rate limiting for production APIs. Includes implementation examples for Laravel and plain PHP.
 
-4. **merge-conflict-resolver**: Analyzes git merge conflicts and recommends resolutions by examining both sides of each conflict, gathering branch context, and providing per-conflict recommendations with risk levels. Handles special cases like lock files, migrations, config files, and auto-generated files.
+4. **merge-conflict-resolver**: Analyzes conflicts from merge, rebase, cherry-pick, revert or stash. Detects which operation is running (ours/theirs are swapped in a rebase), compares both sides with the common ancestor, recommends a resolution per conflict with a risk level, and applies it after approval.
 
-5. **dependency-auditor**: Audits project dependencies for known vulnerabilities (CVEs), outdated packages, license compliance, and abandoned packages. Supports Composer (PHP) and npm (Node.js) with DDEV-aware command execution. Supports dynamic model delegation.
+5. **dependency-auditor**: Read-only audit of Composer, npm, Yarn and pnpm dependencies for vulnerabilities (CVEs), outdated and abandoned packages, license problems and unused packages. DDEV-aware; ranks findings by actual exposure.
 
-6. **database-reviewer**: Database specialist for MySQL/MariaDB and PostgreSQL covering query optimization, schema design, security, and performance. Includes ORM patterns (Eloquent) and migration best practices. Use when writing SQL, creating migrations, or troubleshooting performance. Supports dynamic model delegation.
+6. **database-reviewer**: Reviews SQL, schemas, migrations and Eloquent queries for MySQL, MariaDB and PostgreSQL. Identifies the database and version first, verifies with query plans where possible, and covers performance, locking, zero-downtime migrations, integrity and access.
 
-7. **humanizer**: Removes signs of AI-generated writing from text. Based on Wikipedia's "Signs of AI writing" guide. Detects and fixes patterns including inflated symbolism, promotional language, superficial -ing analyses, vague attributions, em dash overuse, rule of three, AI vocabulary words, negative parallelisms, and excessive conjunctive phrases. Use when editing or reviewing text to make it sound more natural and human-written.
+7. **humanizer**: Removes signs of AI-generated writing from text. Based on Wikipedia's "Signs of AI writing" guide. Detects and fixes patterns including inflated symbolism, promotional language, superficial -ing analyses, vague attributions, em dash overuse, rule of three, AI vocabulary words, negative parallelisms, and excessive conjunctive phrases. Use when editing or reviewing text to make it sound more natural and human-written. By Siqi Chen (blader/humanizer), MIT.
 
-8. **promote-pr**: Creates a pull/merge request for the current branch. With no argument (`/promote-pr`) it targets `main`; with a branch argument (`/promote-pr staging`) it targets that branch exactly. Title label follows the target: `(production)` for `main`/`master`/`develop`, `(staging)` for `staging`/`stage`/`testing`, none otherwise. Auto-extracts JIRA ticket from the branch name (formats like `TIC-1337` and `TIC_1337` both supported), prompts only when missing. Idempotent: reports an existing open PR for the same source→target pair instead of creating a duplicate. Supports GitHub (`gh`) and GitLab (`glab`), auto-detected from the origin remote URL.
+8. **promote-pr**: Creates a pull/merge request for the current branch. With no argument (`/promote-pr`) it targets `main`; with a branch argument (`/promote-pr staging`) it targets that branch exactly. Title label follows the target: `(production)` for `main`/`master`/`develop`, `(staging)` for `staging`/`stage`/`testing`, none otherwise. Extracts the ticket key (Jira or CAOS, `TIC-1337` or `TIC_1337`) from the branch name, ignores lookalikes such as `PHP-8`, and prompts when it is missing or unclear. Idempotent: reports an existing open PR for the same source→target pair instead of creating a duplicate. Supports GitHub (`gh`) and GitLab (`glab`), auto-detected from the origin remote URL.
 
 9. **grill-me**: Interview the user relentlessly about a plan or design until reaching shared understanding, resolving each branch of the decision tree. Use when user wants to stress-test a plan, get grilled on their design, or mentions "grill me".
-10. **commit-message**: Generates well-structured git commit messages by analyzing staged changes. Presents the proposed message for user approval before creating the commit. Follows best practices: imperative mood, 50-character subjects, bulleted body, no AI attribution.
+10. **commit-message**: Writes a commit message for the staged changes, shows it for approval, then commits. Imperative subject of at most 50 characters, bulleted body, no AI attribution. Never stages files.
 
 11. **handoff**: Compacts the current conversation into a temporary handoff document for another agent, including suggested skills and references to existing artifacts while redacting sensitive information.
 
-12. **jira**: Reads and writes Jira Cloud tickets from the terminal using the Atlassian CLI (`acli`) instead of MCP or WebFetch. Triggers on Jira/Atlassian URLs, ticket keys (`TIC-214`), and filter links; parses the key/filter-id from the reference, preflights `acli` availability and auth, then performs full read+write via `acli jira workitem` (view, search, edit, comment, transition, create) and `acli jira filter`. Falls back to install/auth guidance or pasted content when `acli` is unavailable, and guards destructive ops (delete/archive) behind confirmation.
+12. **jira**: Reads and writes Jira Cloud tickets from the terminal using the Atlassian CLI (`acli`) instead of MCP or WebFetch. Triggers on Jira/Atlassian URLs, ticket keys (`TIC-214`), and filter links; bare keys that belong to a CAOS project go to the `caos` skill; parses the key/filter-id from the reference, preflights `acli` availability and auth, then performs full read+write via `acli jira workitem` (view, search, edit, comment, transition, create) and `acli jira filter`. Falls back to install/auth guidance or pasted content when `acli` is unavailable, and guards destructive ops (delete/archive) behind confirmation.
 
 13. **maintenance-turn**: Runs a full maintenance pass over one or more projects in a fixed order — update packages, baseline tests, cleanup, full tests, manual browser test on a freshly reset and seeded local environment. Cleanup fans out read-only surveys (dead code, inconsistencies, DRY, readability) with `file:line` evidence, handles user-named inconsistencies directly, verifies each premise, and applies fixes through scoped fork agents with disjoint file ownership. DDEV-aware, respects committed project rules and cross-repo mirror regions, never types passwords in the browser, and leaves everything uncommitted.
 
@@ -69,8 +69,6 @@ A lean coding assistant providing expert guidance on code quality, security, and
 
 6. **security-scanner-shopware**: Shopware 6 security specialist (leaf agent). Delegated to by security-scanner when `shopware/core` is detected. Scans for ACL/permissions, Store API security, Admin API authentication, plugin sandbox risks, Twig |raw abuse, DAL access control, and Shopware misconfigurations.
 
-### Commands
-
 ### Hooks
 
 1. **hooks.json**: Hook configuration file registering PreToolUse hooks for the plugin.
@@ -79,10 +77,12 @@ A lean coding assistant providing expert guidance on code quality, security, and
    - 3-tier configuration: plugin defaults → `~/.claude/security/denylist.json` → `.claude/security/denylist.json`
    - Allow list for safe files (`.env.example`, `.env.dist`, `.env.template`)
    - Session-scoped overrides via `bin/exempt-secret` (temporary, lost on reboot)
-   - Fail-closed design: blocks all file access if config is unavailable
+   - Tiers are merged on every call, never cached, so edits apply at once and projects can't affect each other
+   - Fail-closed design: blocks file access if the default denylist or the hook input can't be read
    - Intercepts Read, Edit, Write, Bash, Grep, and Glob tool calls
+   - Bash commands go through `hooks/lib/shell.js`, a best-effort shell parser: checks every argument, redirection, substitution and nested `bash -c`, but not text such as commit messages or search patterns
 
-3. **protect-credentials.sh**: PreToolUse security hook that scans staged git changes for credentials before allowing commits. Detects AWS keys, API tokens, private keys, passwords, database connection strings, JWT tokens, GitHub/GitLab tokens, Slack/Discord webhooks, Stripe/SendGrid/Twilio keys, and other secret patterns. Blocks commits with clear error messages listing findings. Skips test files and placeholder values to reduce false positives. Fails open on errors.
+3. **protect-credentials.js**: PreToolUse security hook that scans what a `git commit` would contain: staged changes, plus what `git commit -am`, `git commit <path>` or a preceding `git add` in the same command picks up. Patterns live in `hooks/lib/credential-scanner.js`. Detects AWS keys, API tokens, private keys, passwords, database connection strings, JWT tokens, GitHub/GitLab tokens, Slack/Discord webhooks, Stripe/SendGrid/Twilio keys, and other secret patterns. Blocks commits with clear error messages listing findings. Skips test files and placeholder values to reduce false positives. Fails open on errors.
 
 4. **protect-1password.js**: PreToolUse hook that blocks 1Password CLI (`op`) commands which could expose secrets. Allows metadata reads (titles, vault/item names, URLs, usernames, tags) but blocks passwords, private keys, tokens, recovery codes, and documents. Features:
     - Allowlist of safe subcommands: `whoami`, `signin`, `signout`, `vault list/get`, `user list/get`, `account list/get`, `group list/get`, `item list/template`
@@ -93,13 +93,13 @@ A lean coding assistant providing expert guidance on code quality, security, and
     - Scans command substitutions (`$(...)` and backticks) so `op` nested in substitutions is still caught
     - Fail-closed: unknown subcommands and unknown fields are blocked by default
 
-5. **large-file-blocker** (inline): PreToolUse hook that blocks creation of files exceeding 800 lines. Suggests splitting into smaller modules.
+5. **large-file-blocker.js**: PreToolUse hook that blocks creation of source files exceeding 800 lines. Documentation, data and lock files are exempt; `CLAUDE_MAX_FILE_LINES` changes the limit, `0` turns it off.
 
 
 ## Plugin: mtg-assistant
 
 **Location:** `./mtg-assistant`
-**Version:** 0.1.0
+**Version:** see `.claude-plugin/plugin.json`
 
 Magic: The Gathering assistant. Scope is MTG in general; the first skill manages Archidekt decks.
 
@@ -166,7 +166,9 @@ When working with this codebase:
 When working in this repository:
 
 1. Each plugin is self-contained in its own directory
-2. Skills are defined in `SKILL.md` files within each plugin
-4. Hooks are defined in the `hooks/` directory with configuration in `hooks.json`
-5. Plugin metadata is in `.claude-plugin/plugin.json`
-6. All plugins are GPL-3.0 licensed and maintained by Binary Hype
+2. Skills are defined in `SKILL.md` files within each plugin. The description says what the skill does and contains a "Use when …" trigger; the body stays under 500 lines, with reference material in separate files
+3. Hooks are defined in the `hooks/` directory with configuration in `hooks.json`
+4. Plugin metadata is in `.claude-plugin/plugin.json`. It is the only place for the version: bump it with every change
+5. Run `npx bats coding-assistant/tests mtg-assistant/tests` and `claude plugin validate --strict .` before committing; CI runs both
+6. `CLAUDE.md` only imports this file. Edit `AGENTS.md`
+7. All plugins are GPL-3.0 licensed and maintained by Binary Hype

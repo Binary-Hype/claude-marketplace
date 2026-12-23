@@ -58,7 +58,7 @@ Parse the argument and the user's message:
 | Project link without a card: `os.codeaeffchen.de/projects/<project-id>` (also `/planning`, `/settings`, … below it) | none, so create one | the `<project-id>` in the URL |
 | Anything else / nothing | none, so create one | **unknown, ask the user** |
 
-**Card given:** call `get-card` with the key or id. Note its project key, type, title, description, checklists, comments and current assignees. If the card is already in a `testing`, `to_bill` or `done` column, ask the user whether to reopen it before continuing.
+**Card given:** call `get-card` with the key or id. If a bare key isn't found, it may be a Jira ticket, since the keys look the same: check with the user and use the `jira` skill to read it instead of creating a card. Note its project key, type, title, description, checklists, comments and current assignees. If the card is already in a `testing`, `to_bill` or `done` column, ask the user whether to reopen it before continuing.
 
 **No card given:** create one.
 

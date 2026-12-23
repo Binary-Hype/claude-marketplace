@@ -1,6 +1,6 @@
 ---
 name: code-visualizer
-description: Visualizes a repository's own code as an interactive HTML map (code-map.html in the repo root) — the most used, biggest and most connected classes/files, the links between them, entry points, and the main data flows. Ignores framework and vendor code (Laravel, Shopware, Symfony, WordPress, node_modules, vendor) and asks before including third-party plugins such as Shopware custom/plugins. Supports PHP and JS/TS/Vue. Use when the user wants to visualize code, get a code map, repo overview, architecture or dependency graph, or understand which components matter most.
+description: Builds an interactive HTML map of a repository's own code (code-map.html). Use when the user wants to visualize code, get a code map, repo overview, architecture or dependency graph, or understand which components matter most. Shows the most used, biggest and most connected classes and files, entry points and data flows for PHP and JS/TS/Vue, without framework and vendor code.
 argument-hint: "Optional: sub-path to analyze instead of the repo root"
 ---
 

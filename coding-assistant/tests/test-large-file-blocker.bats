@@ -33,3 +33,25 @@ teardown() {
   run_file_size_blocker '{"tool_name":"Write","tool_input":{"file_path":"/project/empty.js","content":""}}'
   [ "$status" -eq 0 ]
 }
+
+@test "file size blocker: exempts documentation and data files" {
+  local content
+  content=$(printf '%0.s\\n' {1..900})
+  for file in guide.md data.json composer.lock; do
+    run_file_size_blocker "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/project/$file\",\"content\":\"${content}\"}}"
+    [ "$status" -eq 0 ] || { echo "blocked: $file"; return 1; }
+  done
+}
+
+@test "file size blocker: CLAUDE_MAX_FILE_LINES changes or disables the limit" {
+  local content payload
+  content=$(printf '%0.s\\n' {1..900})
+  payload="{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/project/big.js\",\"content\":\"${content}\"}}"
+  export CLAUDE_MAX_FILE_LINES=0
+  run_file_size_blocker "$payload"
+  [ "$status" -eq 0 ]
+  export CLAUDE_MAX_FILE_LINES=100
+  run_file_size_blocker "$payload"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"(max 100)"* ]]
+}

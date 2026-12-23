@@ -1,6 +1,6 @@
 {
     "name": "mtg-assistant",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Magic: The Gathering assistant. Manages Archidekt decks through the archidekt CLI: reads the full card list, adds and removes cards, changes quantities and printings. A hook keeps the Archidekt login token out of the Claude session.",
     "author": {
         "name": "Tobias Kokesch",

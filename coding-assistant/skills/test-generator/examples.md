@@ -296,3 +296,163 @@ describe('Authentication', function () {
     });
 });
 ```
+
+## Example 3: Testing a REST Resource
+
+**User Request:**
+```
+/test-generator Create tests for the posts API
+```
+
+**Output:**
+```php
+<?php
+
+use App\Models\User;
+use App\Models\Post;
+use App\Notifications\PostPublished;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+
+uses(RefreshDatabase::class);
+
+describe('Post Management', function () {
+    beforeEach(function () {
+        $this->user = User::factory()->create();
+    });
+
+    describe('GET /posts', function () {
+        it('returns paginated posts', function () {
+            Post::factory()->count(25)->create();
+
+            $response = $this->actingAs($this->user)
+                ->getJson('/api/posts');
+
+            $response->assertStatus(200)
+                ->assertJsonStructure([
+                    'data' => [
+                        '*' => ['id', 'title', 'content', 'author']
+                    ],
+                    'meta' => ['current_page', 'total', 'per_page'],
+                    'links'
+                ]);
+
+            expect($response->json('data'))->toHaveCount(15);
+        });
+
+        it('filters posts by author', function () {
+            $author = User::factory()->create();
+            Post::factory()->count(5)->for($author, 'author')->create();
+            Post::factory()->count(3)->create();
+
+            $response = $this->actingAs($this->user)
+                ->getJson("/api/posts?author={$author->id}");
+
+            $response->assertStatus(200);
+            expect($response->json('data'))->toHaveCount(5);
+        });
+
+        it('requires authentication', function () {
+            $response = $this->getJson('/api/posts');
+
+            $response->assertStatus(401);
+        });
+    });
+
+    describe('POST /posts', function () {
+        it('creates a post with valid data', function () {
+            $postData = [
+                'title' => 'Test Post',
+                'content' => 'This is test content.',
+                'status' => 'draft',
+            ];
+
+            $response = $this->actingAs($this->user)
+                ->postJson('/api/posts', $postData);
+
+            $response->assertStatus(201)
+                ->assertJsonFragment([
+                    'title' => 'Test Post',
+                    'author_id' => $this->user->id,
+                ]);
+
+            $this->assertDatabaseHas('posts', [
+                'title' => 'Test Post',
+                'author_id' => $this->user->id,
+            ]);
+        });
+
+        it('validates required fields', function (array $invalidData, string $errorField) {
+            $response = $this->actingAs($this->user)
+                ->postJson('/api/posts', $invalidData);
+
+            $response->assertStatus(422)
+                ->assertJsonValidationErrors($errorField);
+        })->with([
+            'missing title' => [['content' => 'Content'], 'title'],
+            'missing content' => [['title' => 'Title'], 'content'],
+            'invalid status' => [['title' => 'Title', 'content' => 'Content', 'status' => 'invalid'], 'status'],
+        ]);
+
+        it('sends notification to followers when published', function () {
+            Notification::fake();
+
+            $follower = User::factory()->create();
+            $this->user->followers()->attach($follower);
+
+            $response = $this->actingAs($this->user)
+                ->postJson('/api/posts', [
+                    'title' => 'Published Post',
+                    'content' => 'Content',
+                    'status' => 'published',
+                ]);
+
+            Notification::assertSentTo($follower, PostPublished::class);
+        });
+    });
+
+    describe('PUT /posts/{post}', function () {
+        it('allows author to update their post', function () {
+            $post = Post::factory()->for($this->user, 'author')->create();
+
+            $response = $this->actingAs($this->user)
+                ->putJson("/api/posts/{$post->id}", [
+                    'title' => 'Updated Title',
+                    'content' => $post->content,
+                ]);
+
+            $response->assertStatus(200);
+
+            $this->assertDatabaseHas('posts', [
+                'id' => $post->id,
+                'title' => 'Updated Title',
+            ]);
+        });
+
+        it('prevents non-author from updating post', function () {
+            $otherUser = User::factory()->create();
+            $post = Post::factory()->for($otherUser, 'author')->create();
+
+            $response = $this->actingAs($this->user)
+                ->putJson("/api/posts/{$post->id}", [
+                    'title' => 'Hacked Title',
+                ]);
+
+            $response->assertStatus(403);
+        });
+    });
+
+    describe('DELETE /posts/{post}', function () {
+        it('soft deletes a post', function () {
+            $post = Post::factory()->for($this->user, 'author')->create();
+
+            $response = $this->actingAs($this->user)
+                ->deleteJson("/api/posts/{$post->id}");
+
+            $response->assertStatus(204);
+
+            $this->assertSoftDeleted('posts', ['id' => $post->id]);
+        });
+    });
+});
+```

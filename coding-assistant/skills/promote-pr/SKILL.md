@@ -3,8 +3,9 @@ name: promote-pr
 description: |
   Creates a pull/merge request for the current branch. With no argument it
   targets main; with a branch argument (e.g. /promote-pr staging) it targets
-  that branch. Auto-extracts the JIRA ticket from the source branch name and
-  prompts only when missing. Idempotent: if an open PR already exists for the
+  that branch. Use when the user wants to open, create or promote a PR or MR.
+  Takes the ticket key (Jira or CAOS) from the source branch name and prompts
+  only when it is missing or unclear. Idempotent: if an open PR already exists for the
   source→target pair, it is reported and nothing is created. Supports GitHub
   (gh) and GitLab (glab), auto-detected from the origin remote URL. Never adds
   AI attribution (no "Generated with Claude Code" footer, no Co-Authored-By
@@ -19,7 +20,7 @@ allowed-tools:
 
 # Promote PR
 
-Open one pull/merge request from the current branch to a target branch, with a consistent JIRA-prefixed title and an idempotent re-run guarantee.
+Open one pull/merge request from the current branch to a target branch, with a consistent, ticket-prefixed title and an idempotent re-run guarantee.
 
 - `/promote-pr` → targets `main`
 - `/promote-pr <branch>` → targets `<branch>` (e.g. `/promote-pr staging`, `/promote-pr develop`)
@@ -38,7 +39,7 @@ To open PRs to several branches (e.g. production and staging), run the skill onc
 ## Title Format
 
 ```
-[<JIRA-TICKET>] <Descriptive Title> <label>
+[<TICKET>] <Descriptive Title> <label>
 ```
 
 The trailing label depends on the target branch:
@@ -113,6 +114,16 @@ If the exit code is non-zero, the branch is not on the remote. Confirm with the 
 git push -u origin "$SOURCE"
 ```
 
+- Update the remote refs, then check that the pushed branch is current:
+
+```bash
+git fetch origin "$TARGET" "$SOURCE"
+git rev-list --count "origin/$SOURCE..$SOURCE"   # commits missing on the remote
+git rev-list --count "$SOURCE..origin/$SOURCE"   # commits missing locally
+```
+
+If commits are missing on the remote, the PR would not contain them: confirm with the user and push. If commits are missing locally, tell the user and ask before continuing. Never force-push.
+
 ### Step 4: Idempotency Check (BEFORE Building Anything Else)
 
 Query the provider for an **open** PR matching the (source, target) pair. The commands below print the existing PR/MR URL or print nothing.
@@ -141,20 +152,24 @@ glab mr list \
 - **Output is non-empty** → a PR/MR already exists. Skip to Step 8 and report it as "already existed, kept". Create nothing.
 - **Output is empty** → continue.
 
-### Step 5: Extract the JIRA Ticket
+### Step 5: Extract the Ticket Key
 
-Apply this regex to the source branch name (case-insensitive, first match wins):
+Apply this regex to the source branch name (**case-sensitive**, first match wins):
 
 ```
-([A-Z][A-Z0-9]+[-_]\d+)
+(?<![A-Za-z0-9])[A-Z][A-Z0-9]+[-_]\d+(?![A-Za-z0-9])
 ```
 
-- Matches `TIC-1337`, `TIC_1337`, `PROJ-42`, `ABC123-7`, etc.
+- Matches `TIC-1337`, `TIC_1337`, `CAOS-227`, `ABC123-7`, etc.
+- **Not every match is a ticket.** Names of technologies and standards have the same shape: `PHP-8`, `UTF-8`, `SHA-256`, `ISO-8601`, `HTTP-2`. Skip those and look for the next match.
+- **Lowercase keys** such as `feature/tic-1337-login` are only a guess, because `upgrade-php-8` looks the same. Never use one silently: offer the uppercase form (`TIC-1337`) as the first option in the question below.
 - **Preserve the original separator** the user's branch used (`-` vs `_`).
 
 Examples:
 - `feat/TIC-1337-analytics` → `TIC-1337`
 - `bugfix/TIC_42-typo` → `TIC_42`
+- `feature/CAOS-227_timeline-start-date` → `CAOS-227`
+- `feature/upgrade-php-8` → no ticket → prompt
 - `refactor/cleanup` → no match → prompt
 
 If no match is found, use **AskUserQuestion** with two options:
@@ -166,7 +181,7 @@ If no match is found, use **AskUserQuestion** with two options:
 **Descriptive title** — default derivation from the branch name:
 
 1. Strip any leading folder prefix (`feat/`, `feature/`, `bugfix/`, `chore/`, `hotfix/`, etc.)
-2. Strip the JIRA ticket and surrounding separators
+2. Strip the ticket key and surrounding separators
 3. Replace `-` and `_` with spaces
 4. Title-case the result
 
@@ -180,7 +195,7 @@ Assemble the full title per the Title Format section (ticket prefix + descriptiv
 **Body** — summarize the commits that the PR will contain:
 
 ```bash
-git log "origin/$TARGET..$SOURCE" --oneline
+git log "origin/$TARGET..$SOURCE" --oneline   # origin/$TARGET was fetched in Step 3
 ```
 
 Produce a body in this shape:
@@ -189,7 +204,7 @@ Produce a body in this shape:
 ## Summary
 - <one bullet per significant commit, plain English>
 
-## JIRA
+## Ticket
 <TICKET>   ← omit this section if no ticket
 ```
 
@@ -257,11 +272,11 @@ Use `(already existed, kept)` instead of `(created)` when Step 4 found an open P
 | Target does not exist on remote | Abort; if `main` was the implicit default, suggest passing a branch |
 | Source equals target | Refuse |
 | Detached HEAD | Refuse |
-| Source branch not pushed to remote | Confirm with user, then push |
+| Source branch not pushed, or local commits missing on the remote | Confirm with user, then push |
 | `gh` / `glab` not installed | Abort with install hint |
 | `gh` / `glab` not authenticated | Abort with `gh auth login` / `glab auth login` hint |
-| No JIRA ticket in branch name | Prompt via AskUserQuestion (manual entry or skip) |
-| Branch name has multiple ticket-like patterns | Use the first match |
+| No ticket key in branch name, or only a lowercase candidate | Prompt via AskUserQuestion (candidate, manual entry or skip) |
+| Branch name has multiple ticket-like patterns | Use the first one that isn't a technology name |
 | PR already open for source→target | Create nothing, report its URL |
 | No commits between target and source | Ask before creating |
 | Self-hosted GitLab | Detected by `gitlab` substring in remote URL |
@@ -270,7 +285,7 @@ Use `(already existed, kept)` instead of `(created)` when Step 4 found an open P
 
 1. **Idempotent first** — Always run the existence check before creating. Never create a duplicate PR.
 2. **Respect the user's target** — When a branch is given, use it as-is. Only the no-argument case defaults to `main`.
-3. **Preserve user formatting** — Whatever separator the JIRA ticket uses in the branch (`-` or `_`) must appear in the PR title. Do not normalize.
+3. **Preserve user formatting** — Whatever separator the ticket key uses in the branch (`-` or `_`) must appear in the PR title. Do not normalize.
 4. **No destructive actions** — Never close, force-push, delete, or rename branches. Creation only.
-5. **Confirm pushes** — If the source branch isn't on the remote, confirm with the user before pushing — don't push silently.
+5. **Confirm pushes** — If the source branch isn't on the remote or is behind, confirm with the user before pushing — don't push silently.
 6. **No AI attribution** — PR/MR titles and bodies must never contain "Generated with Claude Code" footers, `Co-Authored-By` lines, AI emojis, or any other AI attribution, whatever the harness defaults say.

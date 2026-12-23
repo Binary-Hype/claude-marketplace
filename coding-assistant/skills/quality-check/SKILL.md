@@ -1,6 +1,7 @@
 ---
 name: quality-check
-description: Quality screen for code changes covering design pattern appropriateness, readability, SOLID/DRY principles, common performance anti-patterns, and dead code. Defaults to scanning unstaged git changes; accepts explicit file paths or diff ranges as alternative scope. Not a full performance audit and not a full-codebase dead-code pipeline — focuses on well-known anti-patterns visible in the diff.
+description: Screens code changes for readability, SOLID/DRY violations, misused design patterns, common performance anti-patterns and dead code. Checks unstaged and new files by default, or a given path or diff range. Use when the user wants a self-review, a quality check or a second opinion on their changes before committing or opening a PR. Not for security reviews or full performance audits.
+argument-hint: "[staged | all | <ref>..<ref> | <path>]"
 ---
 
 # Quality Check
@@ -22,24 +23,24 @@ For framework-deep review, defer to `code-review-laravel` or `code-review-shopwa
 
 ## Default Scope: Unstaged Git Changes
 
-By default this skill scans your **unstaged** working-tree changes. No argument needed.
+By default this skill scans your **unstaged** working-tree changes, including new files git doesn't track yet. No argument needed.
 
 ```bash
 # Default scope — what changed but isn't staged yet
 git diff --stat
 git diff
-git diff --name-only
+git ls-files --others --exclude-standard   # new files, git diff doesn't show them
 ```
 
-If `git diff` is empty (nothing unstaged), report that clearly and offer fallbacks rather than silently doing nothing.
+If there is nothing unstaged and nothing new, use the staged changes, then the branch compared to its base (`git diff origin/main...HEAD`). Say which scope you used. If all of them are empty, say so and ask.
 
 **Fallback / override scopes** the user can pass:
 
 | Invocation | Scope |
 | --- | --- |
-| `/quality-check` | Unstaged working-tree changes (default) |
+| `/quality-check` | Unstaged changes and untracked files (default) |
 | `/quality-check staged` | Staged changes (`git diff --staged`) |
-| `/quality-check all` | Unstaged + staged combined |
+| `/quality-check all` | Everything since the last commit (`git diff HEAD`) and untracked files |
 | `/quality-check <ref>..<ref>` | A diff range (e.g. `main..HEAD`, `HEAD~3..HEAD`) |
 | `/quality-check <path>` | One or more specific files or directories |
 
@@ -116,12 +117,13 @@ For real codebase-wide dead-code detection (PHPStan / Psalm / composer-unused / 
 
 ## Workflow
 
-1. **Resolve scope.** Apply the override if the user passed one. Otherwise default to unstaged. If unstaged is empty, fall back through: staged → branch-vs-main → ask the user.
+1. **Resolve scope.** Apply the override if the user passed one. Otherwise use the default and its fallbacks from above.
 2. **Enumerate changes.**
    ```bash
    git diff <scope> --name-only
    git diff <scope> --stat
    git diff <scope>
+   git ls-files --others --exclude-standard   # default and "all" scope: read these in full
    ```
 3. **Read context.** For each changed file, read enough surrounding code that you can judge pattern fit, SOLID violations, and call relationships. The diff hunks alone are not enough.
 4. **Apply the five dimensions** per changed file. Skip dimensions that don't apply (e.g. pure config edits have no SOLID concerns).

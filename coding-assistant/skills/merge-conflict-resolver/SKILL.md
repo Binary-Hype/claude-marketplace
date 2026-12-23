@@ -1,148 +1,90 @@
 ---
 name: merge-conflict-resolver
-description: Analyzes git merge conflicts and recommends resolutions by examining both sides of each conflict, gathering branch context, and providing per-conflict recommendations with risk levels. Helps resolve conflicts from merges, rebases, and cherry-picks with confidence.
+description: Analyzes git conflicts from a merge, rebase, cherry-pick, revert or stash, recommends a resolution per conflict with a risk level, and applies the ones the user approves. Use when git reports conflicts, files contain conflict markers, a PR can't be merged because of conflicts, or the user asks how to resolve one.
+argument-hint: "[file]"
 ---
 
 # Merge Conflict Resolver
 
-This skill analyzes active git merge conflicts and recommends the best resolution for each conflict, explaining the reasoning behind every recommendation so you can resolve conflicts with confidence.
+Work out what each side wanted, recommend a resolution for every conflict, and apply it once the user agrees.
 
-## When to Use This Skill
+## Step 1: Find out which operation is running
 
-- After `git merge` produces conflicts
-- After `git rebase` stops on a conflicting commit
-- After `git cherry-pick` encounters conflicts
-- When you have unresolved merge conflicts and need guidance
-- When conflicts span multiple files and you need a systematic approach
-
-## What This Skill Does
-
-1. **Detects Conflicted Files**: Runs `git diff --name-only --diff-filter=U` to find all files with unresolved conflicts
-2. **Categorizes Files**: Groups conflicted files by type to apply appropriate resolution strategies
-3. **Parses Conflict Markers**: Reads each file and extracts `<<<<<<<`, `=======`, `>>>>>>>` conflict blocks
-4. **Gathers Branch Context**: Uses `git log` to understand what each branch was trying to accomplish
-5. **Recommends Resolutions**: Provides a specific recommendation per conflict with reasoning and risk assessment
-
-## How to Use
-
-### Basic Usage
-
-From a repository with active merge conflicts:
-
-```
-Analyze my merge conflicts and recommend resolutions
+```bash
+git status
+git diff --name-only --diff-filter=U
+for ref in MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+  git rev-parse -q --verify "$ref" >/dev/null && echo "$ref"
+done
 ```
 
-```
-Help me resolve these rebase conflicts
-```
+This decides what the two sides mean. **In a rebase they are swapped** compared to a merge:
 
-### For Specific Files
-
-```
-Analyze the merge conflict in src/Controllers/UserController.php
-```
-
-### After a Failed Merge
-
-```
-I just ran git merge feature/auth and got conflicts. What should I do?
-```
-
-## Special Case Handling
-
-| File Type | Examples | Recommended Strategy |
+| Operation | "ours" (`HEAD`, upper block, stage 2) | "theirs" (lower block, stage 3) |
 |---|---|---|
-| Lock files | `composer.lock`, `package-lock.json`, `yarn.lock` | Discard both sides, regenerate by running the package manager |
-| Migrations | Database migrations with timestamps | Keep both migrations, adjust timestamps to maintain ordering |
-| Config files | `.env.example`, `config/*.php`, `webpack.config.js` | Careful manual review — both sides likely added needed values |
-| Auto-generated files | `openapi.json`, compiled assets, IDE configs | Regenerate from source after resolving source conflicts |
-| Source code | `.php`, `.js`, `.ts`, `.py` | Analyze intent of both changes and merge logically |
+| merge | the current branch | the branch being merged in |
+| rebase | the branch you rebase **onto**, plus commits already replayed | **the user's own commit** being replayed (`REBASE_HEAD`) |
+| cherry-pick | the current branch | the picked commit |
+| revert | the current branch | the state before the reverted commit |
+| stash pop | the current branch | the stashed changes |
 
-## Output Format
+Never write a bare "ours" or "theirs" to the user. Name the branch or commit: "keep `main`'s version", "keep your commit `a1b2c3d`".
 
-For each conflicted file, the analysis includes:
+If there are no unmerged files, say so. When a PR has conflicts but nothing is in progress locally, offer to merge the target branch into the feature branch to reproduce them. Don't start that without asking.
 
-### Per-Conflict Analysis
+## Step 2: Understand both sides
 
-- **File**: Path to the conflicted file
-- **Conflict location**: Line numbers and surrounding context
-- **"Ours" explanation**: What the current branch changed and why
-- **"Theirs" explanation**: What the incoming branch changed and why
-- **Recommendation**: One of:
-  - **Keep Ours** — the current branch's version is correct
-  - **Keep Theirs** — the incoming branch's version is correct
-  - **Merge Both** — combine changes from both sides
-  - **Custom** — neither side is fully correct, a new version is needed
-- **Risk level**: Low / Medium / High
-- **Reasoning**: Why this recommendation was made
-- **Suggested code**: The recommended merged result (when applicable)
+For each file, compare both sides with the common ancestor, not just with each other. The base shows who changed what:
 
-### Summary Table
-
-After all conflicts are analyzed, a summary table shows:
-
-```
-| File | Conflicts | Recommendation | Risk |
-|---|---|---|---|
-| src/UserController.php | 2 | Merge Both | Medium |
-| config/app.php | 1 | Keep Theirs | Low |
-| composer.lock | 1 | Regenerate | Low |
+```bash
+git show :1:<file>    # base (missing if both sides added the file)
+git show :2:<file>    # ours
+git show :3:<file>    # theirs
+git log --merge --oneline --left-right -- <file>    # commits behind the conflict (merge)
+git show REBASE_HEAD -- <file>                      # the commit being replayed (rebase)
 ```
 
-## Example
+Read the code around the conflict as well. Check whether something outside the markers depends on either version: a renamed method, a changed signature, a moved file.
 
-**User**: "I merged main into my feature branch and got conflicts"
+## Step 3: Pick a strategy per file type
 
-**Output**:
+| File | Strategy |
+|---|---|
+| Lock files | Resolve the manifest (`composer.json`, `package.json`) first. Then take the target branch's lock file and let the package manager add the missing changes (`composer update <changed packages>`, `npm install`). Don't delete the lock file: that upgrades everything |
+| Migrations | Keep both. Rename one only if the order matters and it hasn't run on a shared environment |
+| Config, translations | Usually both sides added entries. Keep both and check for duplicate keys |
+| Generated files, build output | Regenerate after the sources are resolved |
+| Deleted on one side, changed on the other | Find out why it was deleted. If it moved, port the change to the new place |
+| Binary files | Ask which version to keep |
+| Source code | Combine the intent of both changes. If they contradict each other, ask |
+
+## Step 4: Recommend
+
+For each conflict:
 
 ```
-## Merge Conflict Analysis
-
-Branch: feature/notifications ← main
-Total conflicted files: 3 (5 conflict blocks)
-
-### 1. src/Services/NotificationService.php
-
-**Conflict 1** (lines 45-62)
-
-- **Ours** (feature/notifications): Added email notification channel
-  with template support
-- **Theirs** (main): Refactored notification dispatch to use queued jobs
-
-- **Recommendation**: Merge Both
-- **Risk**: Medium — both changes affect the dispatch method
-- **Reasoning**: The email channel addition is independent of the
-  queue refactor. Combine by adding the email channel within the
-  new queued job structure.
-- **Suggested code**:
-  [merged version shown here]
-
----
-
-### Summary
-
-| File | Conflicts | Recommendation | Risk |
-|---|---|---|---|
-| src/Services/NotificationService.php | 2 | Merge Both | Medium |
-| config/notifications.php | 1 | Keep Theirs | Low |
-| composer.lock | 1 | Regenerate | Low |
-
-**Next steps**: Apply the recommendations, then run your test suite
-to verify the resolutions are correct.
+### src/Services/NotificationService.php:45-62
+- main: dispatches notifications through a queued job
+- feature/notifications: adds an email channel
+- Recommendation: combine, adding the email channel inside the queued job
+- Risk: medium, both change dispatch()
 ```
 
-## Tips
+followed by the resolved code. Finish with a table of file, conflicts, recommendation and risk.
 
-- Run this skill from your repository root so all conflicted files are found
-- Resolve source code conflicts before regenerating lock files
-- After applying recommendations, always run your test suite to verify
-- For complex conflicts marked "High" risk, review the suggested code carefully before applying
-- Use `git log --oneline --graph main..HEAD` to understand divergence before resolving
+- **Low:** the changes are independent, or the file is regenerated.
+- **Medium:** both sides change the same logic but the intent of each is clear.
+- **High:** the sides contradict each other, or the code handles money, permissions or data migration. Always ask about these one by one.
 
-## Related Use Cases
+## Step 5: Apply after approval
 
-- Post-merge verification and cleanup
-- Understanding what changed on both branches before resolving
-- Training team members on conflict resolution strategies
-- Documenting resolution decisions for complex merges
+Don't edit before the user agrees. They may approve everything, or everything except the high-risk conflicts.
+
+1. Edit the files and remove the markers.
+2. Check for leftovers with `git diff --check`, then run the affected tests or at least a syntax check.
+3. Stage each resolved file by name.
+4. Ask before you finish the operation (`git merge --continue`, `git rebase --continue`, …). A rebase can stop again at the next commit: start over at Step 1.
+
+`git checkout --ours/--theirs <file>` replaces the whole file, including changes that merged cleanly. Use it only when that is the intent, and check the table in Step 1 for which side is which.
+
+Never run `--abort`, `--skip` or `git reset --hard` without explicit approval. They throw away resolutions or commits.

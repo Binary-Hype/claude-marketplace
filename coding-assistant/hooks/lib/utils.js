@@ -11,22 +11,24 @@ const path = require('path');
 
 /**
  * Read all data from stdin and parse as JSON.
- * Returns a promise that resolves with the parsed object.
+ * Returns a promise that resolves with the parsed object. Rejects with
+ * code EMPTY_STDIN when there was no input at all.
  */
 function readStdinJSON() {
   return new Promise((resolve, reject) => {
-    const MAX_STDIN = 1024 * 1024; // 1MB limit
     let data = '';
 
     process.stdin.setEncoding('utf8');
 
     process.stdin.on('data', (chunk) => {
-      if (data.length < MAX_STDIN) {
-        data += chunk;
-      }
+      data += chunk;
     });
 
     process.stdin.on('end', () => {
+      if (!data.trim()) {
+        reject(Object.assign(new Error('Empty stdin'), { code: 'EMPTY_STDIN' }));
+        return;
+      }
       try {
         resolve(JSON.parse(data));
       } catch (err) {

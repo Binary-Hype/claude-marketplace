@@ -11,7 +11,7 @@ it('calculates discount correctly', function () {
 
     $result = $calculator->calculate(100, 0.1);
 
-    expect($result)->toBe(90);
+    expect($result)->toBe(90.0); // toBe() is strict: 90 would fail for a float
 });
 
 // Alternative with test()
@@ -164,10 +164,15 @@ it('processes payment job successfully', function () {
 it('fires user registered event', function () {
     Event::fake([UserRegistered::class]);
 
-    $user = User::factory()->create();
+    $this->post('/register', [
+        'name' => 'John Doe',
+        'email' => 'john@example.com',
+        'password' => 'password',
+        'password_confirmation' => 'password',
+    ]);
 
-    Event::assertDispatched(UserRegistered::class, function ($event) use ($user) {
-        return $event->user->id === $user->id;
+    Event::assertDispatched(UserRegistered::class, function ($event) {
+        return $event->user->email === 'john@example.com';
     });
 });
 ```
@@ -178,10 +183,16 @@ it('fires user registered event', function () {
 it('sends welcome email to new users', function () {
     Mail::fake();
 
-    $user = User::factory()->create();
+    $this->post('/register', [
+        'name' => 'John Doe',
+        'email' => 'john@example.com',
+        'password' => 'password',
+        'password_confirmation' => 'password',
+    ]);
 
-    Mail::assertSent(WelcomeEmail::class, function ($mail) use ($user) {
-        return $mail->hasTo($user->email);
+    // assertQueued() instead if the mailable implements ShouldQueue
+    Mail::assertSent(WelcomeEmail::class, function ($mail) {
+        return $mail->hasTo('john@example.com');
     });
 });
 ```

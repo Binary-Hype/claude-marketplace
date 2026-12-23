@@ -1,20 +1,19 @@
 ---
 name: api-design
-description: REST API design patterns including resource naming, status codes, pagination, filtering, error responses, versioning, and rate limiting for production APIs. Includes Laravel and plain PHP implementation examples.
+description: Designs and reviews REST APIs, covering resource naming, status codes, pagination, filtering, error responses, versioning and rate limiting, with Laravel and plain PHP examples. Use when adding or changing API endpoints, reviewing an API contract, or deciding how an API should paginate, version or report errors.
+argument-hint: "[endpoint or API to design or review]"
 ---
 
 # API Design Patterns
 
 Conventions and best practices for designing consistent, developer-friendly REST APIs.
 
-## When to Activate
+## How to Use These Patterns
 
-- Designing new API endpoints
-- Reviewing existing API contracts
-- Adding pagination, filtering, or sorting
-- Implementing error handling for APIs
-- Planning API versioning strategy
-- Building public or partner-facing APIs
+1. **Read the existing API first**: routes, controllers, resources, the OpenAPI file, and what clients already rely on. In an existing API, its own conventions win over this guide. A consistent API beats a "correct" endpoint that behaves differently from the rest.
+2. **Designing:** propose the contract before the code: method and path, request, success response, every error response, and who may call it. Point out open decisions with a recommendation, then implement once the user agrees.
+3. **Reviewing:** report deviations as `file:line`, problem and fix. List breaking changes for existing clients first, then missing authorization or validation, then inconsistencies. Don't suggest breaking changes to a live API for style reasons.
+4. Go through the checklist at the end.
 
 ## Resource Design
 
@@ -77,12 +76,12 @@ POST   /api/v1/auth/refresh
 204 No Content            - DELETE, PUT (no response body)
 
 # Client Errors
-400 Bad Request           - Validation failure, malformed JSON
+400 Bad Request           - Malformed request, for example invalid JSON
 401 Unauthorized          - Missing or invalid authentication
 403 Forbidden             - Authenticated but not authorized
 404 Not Found             - Resource doesn't exist
 409 Conflict              - Duplicate entry, state conflict
-422 Unprocessable Entity  - Semantically invalid (valid JSON, bad data)
+422 Unprocessable Content - Validation failure (valid JSON, bad data)
 429 Too Many Requests     - Rate limit exceeded
 
 # Server Errors
@@ -102,7 +101,7 @@ HTTP/1.1 404 Not Found
 { "error": { "code": "not_found", "message": "User not found" } }
 
 # BAD: 500 for validation errors
-# GOOD: 400 or 422 with field-level details
+# GOOD: 422 with field-level details
 
 # BAD: 200 for created resources
 # GOOD: 201 with Location header
@@ -169,6 +168,8 @@ Location: /api/v1/users/abc-123
   }
 }
 ```
+
+Laravel's own validation errors look different: `{"message": "…", "errors": {"email": ["…"]}}`. Either keep that shape for the whole API or convert every error in `bootstrap/app.php` (`withExceptions`). Don't mix the two.
 
 ### Response Envelope Variants
 
@@ -352,7 +353,7 @@ Retry-After: 60
 ### Laravel Rate Limiting
 
 ```php
-// In RouteServiceProvider or bootstrap/app.php
+// In AppServiceProvider::boot() (RouteServiceProvider before Laravel 11)
 RateLimiter::for('api', function (Request $request) {
     return Limit::perMinute(100)->by($request->user()?->id ?: $request->ip());
 });
@@ -396,7 +397,7 @@ Accept: application/vnd.myapp.v2+json
 2. Maintain at most 2 active versions (current + previous)
 3. Deprecation timeline:
    - Announce deprecation (6 months notice for public APIs)
-   - Add Sunset header: Sunset: Sat, 01 Jan 2026 00:00:00 GMT
+   - Add Sunset header: Sunset: Fri, 01 Jan 2027 00:00:00 GMT
    - Return 410 Gone after sunset date
 4. Non-breaking changes don't need a new version:
    - Adding new fields to responses

@@ -29,7 +29,7 @@ This plugin doesn't add process or overhead. It enhances what you already do.
 - **Subagents that activate on their own** — code review and security scanning are picked up by Claude automatically. No manual setup needed.
 - **Zero configuration** — sensible defaults out of the box. Override anything via `~/.claude/` if you want to, but you don't have to.
 
-## coding-assistant (v2.3.19)
+## coding-assistant
 
 ### Skills
 
@@ -43,7 +43,7 @@ Invoke any skill with `/skill-name`.
 
 **Git & Review** — `/promote-pr` · `/commit-message` · `/handoff`
 
-**Task Workflow** — `/caos`
+**Task Workflow** — `/caos` · `/jira`
 
 **Overview** — `/code-visualizer`
 
@@ -57,9 +57,9 @@ Invoke any skill with `/skill-name`.
 Hooks run silently in the background — no setup, no invocation:
 
 - Secret file blocking (`.env`, SSH keys, certificates)
-- Credential leak scanning on every commit
+- Credential leak scanning on every commit, including `git commit -am` and `git add … && git commit`
 - Unsafe 1Password CLI command blocking
-- Large file prevention (800-line limit)
+- Large source file prevention (800 lines; set `CLAUDE_MAX_FILE_LINES` to change it, `0` turns it off)
 
 ### Code review subagents
 
@@ -68,12 +68,21 @@ Subagents are used automatically by Claude when relevant:
 - **code-review** — PHP code reviewer, auto-detects Laravel and Shopware 6
 - **security-scanner** — OWASP Top 10, framework-specific checks
 
-## mtg-assistant (v0.1.0)
+## mtg-assistant
 
 Magic: The Gathering tools.
 
 **Archidekt** — `/archidekt`: reads your full deck list (private decks too), adds and removes cards, changes quantities and swaps printings. Needs the separate `archidekt` CLI. You log in once in your own terminal with `archidekt login`; a hook keeps the token out of Claude's session.
 
+## Development
+
+```
+npx bats coding-assistant/tests mtg-assistant/tests
+claude plugin validate --strict .
+```
+
+CI runs both on every push and pull request. A plugin's version lives only in its `.claude-plugin/plugin.json`; bump it with every change, otherwise installed copies don't update.
+
 ## License
 
-GPL-3.0 — Tobias Kokesch ([Binary Hype](https://binary-hype.com))
+GPL-3.0 — Tobias Kokesch ([Binary Hype](https://binary-hype.com)). The `humanizer` skill is by Siqi Chen, [MIT](coding-assistant/skills/humanizer/LICENSE).

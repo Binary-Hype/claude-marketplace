@@ -1,6 +1,7 @@
 ---
 name: archidekt
-description: Reads and changes the user's Magic: The Gathering decks on Archidekt through the archidekt CLI. Gets the full card list (private decks included), adds and removes cards, changes quantities, and swaps printings, singly or as one batch. Use when the user pastes an archidekt.com/decks link or a deck id, or asks to add, cut, swap, or reprint cards in an Archidekt deck, or to apply deckbuilding suggestions to it. The Archidekt login token never enters the session.
+description: |
+  Reads and changes the user's Magic: The Gathering decks on Archidekt through the archidekt CLI. Gets the full card list (private decks included), adds and removes cards, changes quantities, and swaps printings, singly or as one batch. Use when the user pastes an archidekt.com/decks link or a deck id, or asks to add, cut, swap, or reprint cards in an Archidekt deck, or to apply deckbuilding suggestions to it. The Archidekt login token never enters the session.
 argument-hint: "Deck link or id, plus what to change"
 allowed-tools:
   - Bash

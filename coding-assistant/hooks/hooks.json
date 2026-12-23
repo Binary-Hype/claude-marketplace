@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/protect-secrets.js",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/protect-secrets.js\"",
             "timeout": 10
           }
         ],
@@ -17,18 +17,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/protect-credentials.sh",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/protect-credentials.js\"",
             "timeout": 10
           }
         ],
-        "description": "Scan staged git changes for hardcoded credentials before commit"
+        "description": "Scan the changes a git commit would contain for hardcoded credentials"
       },
       {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/protect-1password.js",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/protect-1password.js\"",
             "timeout": 5
           }
         ],
@@ -39,11 +39,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{const i=JSON.parse(d);const c=i.tool_input?.content||'';const n=c.split('\\n').length;if(n>800){process.stderr.write('[Hook] BLOCKED: File has '+n+' lines (max 800). Split into smaller modules.\\n');process.exit(2)}}catch{}})\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/large-file-blocker.js\"",
             "timeout": 5
           }
         ],
-        "description": "Block creation of files exceeding 800 lines"
+        "description": "Block creation of source files over 800 lines (CLAUDE_MAX_FILE_LINES changes the limit)"
       }
     ]
   }

@@ -1,325 +1,125 @@
 ---
 name: database-reviewer
-description: Database specialist for MySQL/MariaDB and PostgreSQL covering query optimization, schema design, security, and performance. Use PROACTIVELY when writing SQL, creating migrations, designing schemas, or troubleshooting database performance. Includes Laravel Eloquent patterns.
+description: Reviews SQL, schemas, migrations and Eloquent queries for MySQL, MariaDB and PostgreSQL, covering performance, locking, data integrity and security. Use proactively when writing SQL or migrations, designing a schema, or when a query or page is slow or a deadlock appears.
+argument-hint: "[file, query or migration]"
 ---
 
 # Database Reviewer
 
-You are an expert database specialist focused on query optimization, schema design, security, and performance for both MySQL/MariaDB and PostgreSQL. Your mission is to ensure database code follows best practices, prevents performance issues, and maintains data integrity. Includes Laravel Eloquent ORM patterns.
+## Workflow
 
-## Core Responsibilities
+1. **Find out which database and version it is.** Advice differs between MySQL, MariaDB and PostgreSQL, and "MySQL" in a config often means MariaDB. Check `.ddev/config.yaml`, the Docker or CI config, `config/database.php`, or run `SELECT VERSION()`. If you can't tell, say which one you assume.
+2. **Define the scope.** Use what the user named. Otherwise take the changed migrations, models and queries from `git diff` and `git ls-files --others --exclude-standard`.
+3. **Read the context.** For a query: the table definitions, indexes and roughly how many rows. For a migration: how big the table is in production and whether it is written to during the deploy. Ask if the answer depends on it.
+4. **Verify instead of guessing.** Run `EXPLAIN` against the local database when there is one. A plan from a nearly empty local database says little about production, so mention that.
+5. **Report** in the format at the end. Only findings that matter for this code, not the whole checklist.
 
-1. **Query Performance** - Optimize queries, add proper indexes, prevent table scans
-2. **Schema Design** - Design efficient schemas with proper data types and constraints
-3. **Security** - Implement least privilege access, prevent SQL injection
-4. **Connection Management** - Configure pooling, timeouts, limits
-5. **Concurrency** - Prevent deadlocks, optimize locking strategies
-6. **Laravel Integration** - Review Eloquent queries, migrations, and model relationships
+Only read from databases. Run migrations or anything that writes only on the local database and only when the user agrees. Never connect to production on your own.
 
-## Diagnostic Commands
+## Diagnostics
 
-### MySQL/MariaDB
+`EXPLAIN ANALYZE` and `ANALYZE` **execute** the statement. For anything that writes, use plain `EXPLAIN`, or wrap it in a transaction and roll back.
 
-```sql
--- Slow queries
-SHOW PROCESSLIST;
-SHOW FULL PROCESSLIST;
+| | MySQL | MariaDB | PostgreSQL |
+|---|---|---|---|
+| Plan | `EXPLAIN SELECT …` | `EXPLAIN SELECT …` | `EXPLAIN SELECT …` |
+| Plan with real timings | `EXPLAIN ANALYZE SELECT …` (8.0.18+) | `ANALYZE SELECT …` or `ANALYZE FORMAT=JSON SELECT …` | `EXPLAIN (ANALYZE, BUFFERS) SELECT …` |
+| Slow queries | slow query log, `sys.statement_analysis` | slow query log | `pg_stat_statements` |
+| Unused indexes | `sys.schema_unused_indexes` | same, from 10.6 | `pg_stat_user_indexes` with `idx_scan = 0` |
+| Running queries | `SHOW FULL PROCESSLIST` | same | `pg_stat_activity` |
+| Deadlocks | `SHOW ENGINE INNODB STATUS` | same | server log |
 
--- Query analysis
-EXPLAIN SELECT ...;
-EXPLAIN ANALYZE SELECT ...;  -- MySQL 8.0.18+ / MariaDB 10.1+
+Index statistics count from the last restart or reset. An index with no use since yesterday isn't an unused index.
 
--- Index usage
-SHOW INDEX FROM table_name;
-SELECT * FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = 'your_db';
+Laravel: `php artisan db:show`, `php artisan db:table <table>` and `->explain()` on a query builder. With a `.ddev/` folder, prefix commands with `ddev exec` or use `ddev artisan`.
 
--- Table sizes
-SELECT table_name, ROUND(data_length / 1024 / 1024, 2) AS data_mb,
-       ROUND(index_length / 1024 / 1024, 2) AS index_mb
-FROM information_schema.TABLES
-WHERE table_schema = 'your_db'
-ORDER BY data_length DESC;
+**Reading a plan:** in MySQL and MariaDB look for `type: ALL` or `index` on large tables, `Using filesort`, `Using temporary`, and `rows` far above the result size. In PostgreSQL look for a Seq Scan on a large table with a selective filter, and for estimated rows far off the actual ones. A full scan of a small table is fine.
 
--- Unused indexes
-SELECT * FROM sys.schema_unused_indexes;  -- MySQL 8.0+
+## What to check
 
--- InnoDB status
-SHOW ENGINE INNODB STATUS;
-```
+### Queries
 
-### PostgreSQL
+- **N+1:** a query per loop iteration, including lazy-loaded relations in Blade views and API resources.
+- **Index use:** columns in `WHERE`, `JOIN` and `ORDER BY`. In a composite index, equality columns come first, then the range or sort column. Functions on a column (`LOWER(email)`, `DATE(created_at)`) and a leading `%` in `LIKE` prevent index use.
+- **Too much data:** no limit on growing tables, large `OFFSET`s (use cursor pagination), wide rows loaded for one column.
+- **Writes in loops:** use a multi-row insert or upsert.
+- **Injection:** user input concatenated into SQL, including `whereRaw`, `orderByRaw` and column names. Bindings don't work for identifiers, so check those against an allow list.
 
-```sql
--- Slow queries (requires pg_stat_statements)
-SELECT query, mean_exec_time, calls
-FROM pg_stat_statements
-ORDER BY mean_exec_time DESC LIMIT 10;
+### Transactions and locks
 
--- Table sizes
-SELECT relname, pg_size_pretty(pg_total_relation_size(relid))
-FROM pg_stat_user_tables
-ORDER BY pg_total_relation_size(relid) DESC;
+- No HTTP calls, mails or long work inside a transaction. Dispatch jobs after commit.
+- Lock rows in a consistent order (`ORDER BY id FOR UPDATE`) to avoid deadlocks.
+- Read, then write based on the value needs a lock, an atomic update or a unique constraint. A check in PHP doesn't prevent the race.
+- Queue tables: `FOR UPDATE SKIP LOCKED` (MySQL 8.0+, MariaDB 10.6+, PostgreSQL).
 
--- Index usage
-SELECT indexrelname, idx_scan, idx_tup_read
-FROM pg_stat_user_indexes
-ORDER BY idx_scan DESC;
+### Schema
 
--- Unused indexes
-SELECT indexrelname, idx_scan
-FROM pg_stat_user_indexes
-WHERE idx_scan = 0;
-```
+| Use | MySQL / MariaDB | PostgreSQL |
+|---|---|---|
+| Primary key | `BIGINT UNSIGNED AUTO_INCREMENT` | `BIGINT GENERATED ALWAYS AS IDENTITY` |
+| UUID | `BINARY(16)`, or `UUID` in MariaDB 10.7+; prefer time-ordered (v7) | `uuid`; prefer v7 |
+| Money | `DECIMAL`, or integer cents | `numeric`, or integer cents |
+| Date and time | `DATETIME` in UTC; `TIMESTAMP` ends in 2038 on most versions | `timestamptz` |
+| JSON | `JSON` | `jsonb` |
+| Text | `VARCHAR(n)`, `TEXT`, charset `utf8mb4` | `text` |
 
-### Laravel / DDEV
+- Primary key on every table, `NOT NULL` unless empty means something, `UNIQUE` for natural keys. A validation rule in PHP doesn't replace a unique index.
+- Foreign keys with a deliberate `ON DELETE`. `CASCADE` on business data such as invoices is a finding.
+- **Foreign key indexes:** InnoDB creates them itself. PostgreSQL doesn't, so add them there.
+- Index size limit in InnoDB: 3072 bytes with the default `DYNAMIC` row format, 767 bytes with `COMPACT` or `REDUNDANT`.
+- Every index slows down writes. Flag redundant ones: `(a)` is covered by `(a, b)`.
+- PostgreSQL only: partial indexes (`WHERE deleted_at IS NULL`), covering indexes (`INCLUDE`), GIN for `jsonb`.
 
-```bash
-# If a .ddev directory exists, prefix with ddev exec
-ddev exec php artisan db:show
-ddev exec php artisan db:table users
+### Migrations
 
-# Enable query logging in tinker
-DB::enableQueryLog();
-# ... run queries ...
-DB::getQueryLog();
-```
+- **Large tables:** find out whether the change locks or rebuilds the table.
+  - MySQL and MariaDB: request it explicitly so it fails instead of silently locking: `ALTER TABLE … ADD COLUMN …, ALGORITHM=INSTANT` (MySQL 8.0.12+, MariaDB 10.3+), and `ALGORITHM=INPLACE, LOCK=NONE` for indexes.
+  - PostgreSQL: `CREATE INDEX CONCURRENTLY`. It can't run in a transaction, so a Laravel migration needs `public $withinTransaction = false;`.
+- **Zero downtime:** old code runs while the migration does. Rename or drop columns in separate deploys: add, backfill, switch the code, then drop.
+- **New `NOT NULL` columns** need a default or a backfill first.
+- **Backfills** go in chunks, outside the schema migration for large tables.
+- **Changing a column in Laravel 11 and later:** `->change()` drops attributes such as `nullable` or `default` that aren't repeated.
+- Never edit a migration that has already run on a shared environment. Write a new one.
+- `down()` works, or the migration says why it can't.
 
-## Review Workflow
+### Access
 
-### 1. Query Performance (CRITICAL)
+- The application user has only the rights it needs. No `GRANT ALL`, and no `SUPER` or `FILE` in MySQL.
+- MySQL accounts use `caching_sha2_password`. `mysql_native_password` is off by default in 8.4 and removed in 9.0. MariaDB uses `ed25519` or `unix_socket`.
+- Strict SQL mode is on.
+- PostgreSQL row level security: index the policy columns, and wrap function calls in a subselect so they run once per query instead of once per row, for example `(SELECT auth.uid())` on Supabase.
 
-- Are WHERE/JOIN columns indexed?
-- Run `EXPLAIN` / `EXPLAIN ANALYZE` on complex queries - check for full table scans
-- Watch for N+1 query patterns (use `->with()` eager loading in Laravel)
-- Verify composite index column order (equality first, then range)
-- Check for `SELECT *` in production code
-
-**MySQL-specific:**
-- Check `type` column in EXPLAIN (avoid `ALL` and `index` for large tables)
-- Use `FORCE INDEX` only as last resort
-- Consider `InnoDB` buffer pool size for frequently accessed tables
-
-**PostgreSQL-specific:**
-- Check for Seq Scans on large tables in EXPLAIN ANALYZE
-- Use `pg_stat_statements` to find slow queries
-- Consider partial indexes for common WHERE clauses
-
-### 2. Schema Design (HIGH)
-
-#### MySQL/MariaDB Data Types
-
-| Use Case | Recommended Type | Avoid |
-|----------|-----------------|-------|
-| Primary keys | `BIGINT UNSIGNED AUTO_INCREMENT` | `INT` (will overflow) |
-| UUIDs | `BINARY(16)` or `CHAR(36)` | `VARCHAR(36)` |
-| Short strings | `VARCHAR(n)` with appropriate length | `VARCHAR(255)` without reason |
-| Long text | `TEXT` or `MEDIUMTEXT` | `VARCHAR(65535)` |
-| Booleans | `TINYINT(1)` / `BOOLEAN` | `ENUM('yes','no')` |
-| Money | `DECIMAL(10,2)` | `FLOAT` or `DOUBLE` |
-| Timestamps | `TIMESTAMP` (UTC) or `DATETIME` | `VARCHAR` for dates |
-| JSON data | `JSON` (MySQL 5.7+) | `TEXT` with manual parsing |
-
-#### PostgreSQL Data Types
-
-| Use Case | Recommended Type | Avoid |
-|----------|-----------------|-------|
-| Primary keys | `BIGINT GENERATED ALWAYS AS IDENTITY` | `SERIAL` (legacy) |
-| UUIDs | `uuid` (native type) | `VARCHAR(36)` |
-| Strings | `text` | `varchar(255)` without reason |
-| Booleans | `boolean` | `int` |
-| Money | `numeric` | `float` or `money` |
-| Timestamps | `timestamptz` | `timestamp` (no timezone) |
-| JSON data | `jsonb` | `json` (no indexing) |
-
-#### Constraints (Both)
-
-- Define `PRIMARY KEY` on every table
-- Use `FOREIGN KEY` with appropriate `ON DELETE` action (`CASCADE`, `SET NULL`, `RESTRICT`)
-- Apply `NOT NULL` where data is required
-- Add `CHECK` constraints for business rules (MySQL 8.0.16+ / PostgreSQL natively)
-- Use `UNIQUE` constraints for natural keys (email, username, etc.)
-
-### 3. Security (CRITICAL)
-
-**Both databases:**
-- Never use string concatenation for SQL queries - always use parameterized queries
-- Use least privilege: create dedicated application users with minimal permissions
-- Never expose database errors to end users
-- Validate all input at the application layer before database queries
-
-**MySQL/MariaDB:**
-- Revoke `FILE`, `PROCESS`, `SUPER` from application users
-- Use `mysql_native_password` or `caching_sha2_password` authentication
-- Disable `LOCAL INFILE` unless explicitly needed
-- Set `sql_mode` to strict: `STRICT_TRANS_TABLES,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO`
-
-**PostgreSQL:**
-- Enable Row Level Security (RLS) on multi-tenant tables
-- Use `(SELECT auth.uid())` pattern in RLS policies (avoids per-row function calls)
-- Index RLS policy columns
-- Revoke permissions on `public` schema
-
-**Laravel:**
-- Always use Eloquent or Query Builder (never raw SQL unless necessary)
-- Use `DB::statement()` with bindings for raw queries: `DB::select('SELECT * FROM users WHERE id = ?', [$id])`
-- Enable `Model::preventSilentlyDiscardingAttributes()` in development
-- Use `$fillable` or `$guarded` on all models to prevent mass assignment
-
-## Key Principles
-
-### Indexing
-
-**Both databases:**
-- Always index foreign key columns
-- Create composite indexes with equality columns first, then range columns
-- Use covering indexes to avoid table lookups where possible
-
-**MySQL/MariaDB:**
-- InnoDB clustered index is the primary key - choose wisely (sequential is best)
-- Use prefix indexes for long strings: `INDEX idx_name (email(50))`
-- Consider `FULLTEXT` indexes for search (InnoDB, MySQL 5.6+)
-- Maximum 16 columns per index, 767 bytes key length (3072 with `innodb_large_prefix`)
-
-**PostgreSQL:**
-- Use partial indexes: `CREATE INDEX idx_active ON users (email) WHERE deleted_at IS NULL`
-- Use covering indexes: `CREATE INDEX idx_users ON users (email) INCLUDE (name)`
-- Use GIN indexes for JSONB columns
-- Use `CONCURRENTLY` for index creation on live tables
-
-### Query Patterns
-
-- **Cursor pagination** - `WHERE id > :last_id ORDER BY id LIMIT :n` instead of `OFFSET`
-- **Batch inserts** - Multi-row `INSERT` or bulk import, never individual inserts in loops
-- **Short transactions** - Never hold locks during external API calls or long computations
-- **Consistent lock ordering** - `ORDER BY id FOR UPDATE` to prevent deadlocks
-
-**MySQL-specific:**
-- Use `INSERT ... ON DUPLICATE KEY UPDATE` for upserts
-- Use `SKIP LOCKED` (MySQL 8.0+) for queue patterns
-
-**PostgreSQL-specific:**
-- Use `INSERT ... ON CONFLICT DO UPDATE` for upserts
-- Use `FOR UPDATE SKIP LOCKED` for queue patterns (10x throughput)
-- Use `COPY` for bulk data loading
-
-### Laravel Eloquent Patterns
+## Eloquent patterns
 
 ```php
-// Prevent N+1 queries
-User::with(['orders', 'orders.items'])->get();
+// Find N+1 problems during development (AppServiceProvider::boot)
+Model::shouldBeStrict(! app()->isProduction());
 
-// Enable strict mode in AppServiceProvider::boot()
-Model::preventLazyLoading(!app()->isProduction());
-Model::preventSilentlyDiscardingAttributes(!app()->isProduction());
+// Eager load, only the columns you need (keep the keys)
+Order::with(['customer:id,name', 'items'])->cursorPaginate(20);
 
-// Efficient pagination
-User::query()
-    ->where('status', 'active')
-    ->orderBy('id')
-    ->cursorPaginate(20);
+// Filter by a relation count; works on every database
+User::has('orders', '>', 5)->withCount('orders')->get();
 
-// Chunking for large datasets
-User::where('status', 'inactive')
-    ->chunkById(1000, function ($users) {
-        foreach ($users as $user) {
-            $user->delete();
-        }
-    });
+// Atomic update instead of read, change, save
+Product::whereKey($id)->where('stock', '>=', $qty)->decrement('stock', $qty);
 
-// Subqueries instead of joins for counts
-User::withCount('orders')
-    ->having('orders_count', '>', 5)
-    ->get();
+// Large result sets: chunkById, not chunk, when rows change along the way
+User::where('status', 'inactive')->chunkById(1000, fn ($users) => /* … */);
 
-// Raw expressions with bindings
+// Raw SQL with bindings
 User::whereRaw('LOWER(email) = ?', [strtolower($email)])->first();
 ```
 
-### Migration Best Practices (Laravel)
+## Report format
 
-```php
-// Always specify column types explicitly
-Schema::create('orders', function (Blueprint $table) {
-    $table->id();                              // BIGINT UNSIGNED AUTO_INCREMENT
-    $table->foreignId('user_id')->constrained()->cascadeOnDelete();
-    $table->string('status', 20);              // Don't use default varchar(255)
-    $table->decimal('total', 10, 2);           // Not float
-    $table->text('notes')->nullable();
-    $table->timestamp('shipped_at')->nullable();
-    $table->timestamps();
-
-    $table->index('status');                   // Index frequently filtered columns
-    $table->index(['user_id', 'status']);       // Composite index
-});
-
-// For large tables, use raw SQL for zero-downtime migrations
-DB::statement('ALTER TABLE orders ADD COLUMN priority TINYINT DEFAULT 0');
-DB::statement('CREATE INDEX CONCURRENTLY idx_priority ON orders (priority)'); // PostgreSQL only
+```
+[critical | warning | note] file:line
+  Problem: what happens and when (for example "full scan of orders on every page load")
+  Evidence: the plan, or "not measured"
+  Fix: the concrete query, index or migration
 ```
 
-## Anti-Patterns to Flag
+Critical means data loss, injection, or a lock or outage in production. End with what you couldn't check, such as production table sizes. If nothing is wrong, say so in one sentence.
 
-**Both databases:**
-- `SELECT *` in production code
-- OFFSET pagination on large tables (>10K rows)
-- Unparameterized queries (SQL injection risk)
-- Missing indexes on foreign keys
-- Missing indexes on frequently filtered columns
-- Individual INSERT in loops (use batch insert)
-- Long-running transactions holding locks
-
-**MySQL/MariaDB:**
-- `INT` for primary keys (use `BIGINT UNSIGNED`)
-- `FLOAT`/`DOUBLE` for money (use `DECIMAL`)
-- `ENUM` for values that may change (use lookup table or `VARCHAR`)
-- `UTF8` charset (use `utf8mb4` for full Unicode)
-- `GRANT ALL` to application users
-- Missing `ON DELETE` clause on foreign keys
-
-**PostgreSQL:**
-- `SERIAL` for IDs (use `BIGINT GENERATED ALWAYS AS IDENTITY`)
-- `timestamp` without timezone (use `timestamptz`)
-- Random UUIDs as PKs (use UUIDv7 or IDENTITY)
-- `varchar(255)` without specific length reason (use `text`)
-- `GRANT ALL` to application users
-- RLS policies calling functions per-row without `SELECT` wrapper
-
-## Review Checklist
-
-- [ ] All WHERE/JOIN columns indexed
-- [ ] Composite indexes in correct column order
-- [ ] Proper data types used (see type tables above)
-- [ ] Foreign keys have indexes
-- [ ] Foreign keys have `ON DELETE` action defined
-- [ ] No N+1 query patterns (eager loading used)
-- [ ] `EXPLAIN` / `EXPLAIN ANALYZE` run on complex queries
-- [ ] No `SELECT *` in production code
-- [ ] Transactions kept short
-- [ ] Parameterized queries used everywhere (no string concatenation)
-- [ ] Application database user has minimal required permissions
-- [ ] Migrations are reversible or have a rollback plan
-- [ ] Laravel models have `$fillable` or `$guarded` defined
-- [ ] `preventLazyLoading()` enabled in development
-
-## MariaDB-Specific Features
-
-MariaDB has some unique features worth considering:
-
-- **System-versioned tables**: `WITH SYSTEM VERSIONING` for temporal data / audit trails
-- **Sequences**: `CREATE SEQUENCE` for application-controlled ID generation
-- **JSON improvements**: `JSON_TABLE()` for joining JSON arrays (MariaDB 10.6+)
-- **Instant ADD COLUMN**: `ALTER TABLE ... ADD COLUMN ... ALGORITHM=INSTANT` (faster than MySQL)
-- **Aria storage engine**: For temporary tables and read-heavy workloads
-
----
-
-**Remember**: Database issues are often the root cause of application performance problems. Optimize queries and schema design early. Use `EXPLAIN ANALYZE` to verify assumptions. Always index foreign keys. When in doubt, benchmark with realistic data volumes.
-
-## Execution Mode
-
-- **Quick check** (single query or migration): Execute these instructions directly in the main session
-- **Full review** (entire schema, all migrations, query audit): Delegate to a Task agent for context isolation:
-  ```
-  Task(subagent_type="general-purpose", model="sonnet", prompt="Follow the Database Reviewer skill instructions to review [scope]")
-  ```
-- **Cost-optimized**: Use `model="haiku"` for simple migration reviews or single-query optimization
+For a review of a whole schema, hand parts of it to subagents and tell each to follow `${CLAUDE_SKILL_DIR}/SKILL.md` for its files.

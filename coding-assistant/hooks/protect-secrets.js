@@ -6,10 +6,13 @@
  * and checks them against a configurable deny/allow list. Returns exit code 2
  * with stderr message to block access.
  *
- * Replaces protect-env.sh with broader coverage: SSH keys, PEM files,
- * keystores, .npmrc, .netrc, vault files, and more.
+ * Covers .env files, SSH keys, PEM files, keystores, .npmrc, .netrc, vault
+ * files, and more.
  *
- * Fail-closed: if denylist cache is unavailable, blocks all file operations.
+ * Fail-closed: if the denylist or the input can't be read, the call is blocked.
+ *
+ * Bash commands are checked best effort (see lib/shell.js). Reads that never
+ * name the file, such as `grep -r KEY .`, are not caught.
  *
  * Exit codes:
  *   0 = allow the tool call
@@ -19,38 +22,8 @@
 const fs = require('fs');
 const path = require('path');
 const { readStdinJSON, getCacheDir, matchesGlob, warn } = require('./lib/utils');
-
-/**
- * Load cached deny/allow patterns from disk.
- * If cache is missing, runs merge-denylist.js to regenerate.
- * Returns { deny: string[], allow: string[] } or null on failure.
- */
-function loadPatterns() {
-  const cacheDir = getCacheDir();
-  const denyFile = path.join(cacheDir, 'deny-patterns.json');
-  const allowFile = path.join(cacheDir, 'allow-patterns.json');
-
-  // If cache exists, load it
-  if (fs.existsSync(denyFile) && fs.existsSync(allowFile)) {
-    try {
-      return {
-        deny: JSON.parse(fs.readFileSync(denyFile, 'utf8')),
-        allow: JSON.parse(fs.readFileSync(allowFile, 'utf8')),
-      };
-    } catch {
-      // Cache corrupted, fall through to regenerate
-    }
-  }
-
-  // Regenerate cache
-  try {
-    const { merge } = require('./lib/merge-denylist');
-    return merge();
-  } catch (err) {
-    warn(`[protect-secrets] Failed to load or regenerate denylist: ${err.message}`);
-    return null;
-  }
-}
+const { extractFilePaths } = require('./lib/shell');
+const { merge } = require('./lib/merge-denylist');
 
 /**
  * Load session override file (paths exempted by user).
@@ -72,6 +45,12 @@ function loadOverrides() {
   return overrides;
 }
 
+/** Match a deny/allow pattern: against the basename, or the path end if it has a slash. */
+function matchesPath(filePath, pattern) {
+  const depth = pattern.split('/').length;
+  return matchesGlob(filePath.split('/').slice(-depth).join('/'), pattern);
+}
+
 /**
  * Check if a file path is denied.
  * Allow list takes precedence over deny list.
@@ -81,54 +60,40 @@ function isPathDenied(filePath, patterns, overrides) {
   if (!filePath) return { denied: false };
 
   const basename = path.basename(filePath);
+  if (patterns.allow.some((pattern) => matchesPath(filePath, pattern))) return { denied: false };
+  if (!patterns.deny.some((pattern) => matchesPath(filePath, pattern))) return { denied: false };
+  if (overrides.has(filePath) || overrides.has(basename)) return { denied: false };
+  return { denied: true, basename };
+}
 
-  // Allow list wins
-  for (const pattern of patterns.allow) {
-    if (matchesGlob(basename, pattern)) {
-      return { denied: false };
-    }
-  }
-
-  // Check deny patterns
-  for (const pattern of patterns.deny) {
-    if (matchesGlob(basename, pattern)) {
-      // Check session overrides
-      if (overrides.has(filePath) || overrides.has(basename)) {
-        return { denied: false };
-      }
-
-      return { denied: true, pattern, basename };
-    }
-  }
-
-  return { denied: false };
+/** Expand `{a,b}` groups. */
+function expandBraces(glob) {
+  const m = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(glob);
+  return m ? m[2].split(',').flatMap((part) => expandBraces(m[1] + part + m[3])) : [glob];
 }
 
 /**
- * Extract file paths from a Bash command string (best-effort).
- * Catches common file-reading commands: cat, head, tail, less, more,
- * grep, sed, awk, source, cp, mv.
+ * Like isPathDenied, for a glob that selects files to read (`cat .env*`).
+ * The glob is tested against sample names of the denied patterns. Broad globs
+ * such as `*` or `*.json` pass: at least half of the name must be spelled out.
  */
-function extractBashFilePaths(command) {
-  const paths = [];
+function isGlobDenied(glob, patterns, overrides) {
+  for (const variant of expandBraces(glob)) {
+    const direct = isPathDenied(variant, patterns, overrides);
+    if (direct.denied) return direct;
 
-  // Match common file-reading commands followed by file arguments
-  const fileCommandRegex = /(?:cat|head|tail|less|more|grep|sed|awk|source|\.|cp|mv)\s+([^\s|;&>]+)/g;
-  let match;
-  while ((match = fileCommandRegex.exec(command)) !== null) {
-    const arg = match[1].replace(/^[<>]+/, ''); // Strip redirection operators
-    if (arg && !arg.startsWith('-')) {
-      paths.push(arg);
+    const basename = path.basename(variant);
+    const literal = basename.search(/[*?[]/);
+    if (literal < 1) continue;
+    for (const pattern of patterns.deny) {
+      for (const sample of [pattern.replace(/\*/g, ''), pattern.replace(/\*/g, 'x')]) {
+        if (literal * 2 < sample.length || !matchesGlob(sample, basename)) continue;
+        const result = isPathDenied(sample, patterns, overrides);
+        if (result.denied) return { denied: true, basename };
+      }
     }
   }
-
-  // Also check for redirection targets: > .env, >> .env
-  const redirectRegex = />{1,2}\s*([^\s|;&]+)/g;
-  while ((match = redirectRegex.exec(command)) !== null) {
-    paths.push(match[1]);
-  }
-
-  return paths;
+  return { denied: false };
 }
 
 /**
@@ -158,9 +123,9 @@ async function main() {
   let input;
   try {
     input = await readStdinJSON();
-  } catch {
-    // No input or parse failure — allow
-    process.exit(0);
+  } catch (err) {
+    if (err.code === 'EMPTY_STDIN') process.exit(0);
+    throw err;
   }
 
   const toolName = input.tool_name || '';
@@ -173,14 +138,7 @@ async function main() {
   }
 
   // Load patterns
-  const patterns = loadPatterns();
-
-  if (!patterns) {
-    // Fail-closed: block all file operations when config is unavailable
-    warn('[protect-secrets] BLOCKED: Secret protection cache unavailable — blocking file access as a safety measure.');
-    process.exit(2);
-  }
-
+  const patterns = merge();
   const overrides = loadOverrides();
 
   // Check based on tool type
@@ -206,10 +164,8 @@ async function main() {
         process.exit(0);
       }
 
-      // Best-effort: extract file paths from command
-      const filePaths = extractBashFilePaths(command);
-      for (const fp of filePaths) {
-        const result = isPathDenied(fp, patterns, overrides);
+      for (const fp of extractFilePaths(command)) {
+        const result = isGlobDenied(fp, patterns, overrides);
         if (result.denied) {
           warn(buildBlockMessage(result.basename, fp));
           process.exit(2);
@@ -223,6 +179,14 @@ async function main() {
       const result = isPathDenied(grepPath, patterns, overrides);
       if (result.denied) {
         warn(buildBlockMessage(result.basename, grepPath));
+        process.exit(2);
+      }
+      const grepGlob = toolInput.glob || '';
+      const globResult = grepGlob.startsWith('!')
+        ? { denied: false }
+        : isGlobDenied(grepGlob, patterns, overrides);
+      if (globResult.denied) {
+        warn(buildBlockMessage(globResult.basename, grepGlob));
         process.exit(2);
       }
       break;

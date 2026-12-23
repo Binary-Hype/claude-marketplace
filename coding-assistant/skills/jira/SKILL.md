@@ -3,8 +3,10 @@ name: jira
 description: |
   Read and write Jira Cloud tickets from the terminal using the Atlassian
   CLI (acli) instead of MCP or WebFetch. Use whenever the user references a
-  Jira issue — a ticket key like TIC-214, a Jira/Atlassian URL, a filter, or
-  a request to view/search/comment on/edit/transition/create an issue.
+  Jira issue — a Jira/Atlassian URL, a filter, a ticket key like TIC-214, or
+  a request to view/search/comment on/edit/transition/create an issue. Not
+  for Codeäffchen OS (CAOS) cards, whose keys look the same (CA-142): use the
+  caos skill for those.
   Handles URL parsing, an acli availability + auth preflight, and full
   read+write via `acli jira workitem`. Falls back to install/auth guidance
   or pasted content when acli is unavailable.
@@ -22,13 +24,21 @@ Read and write Jira Cloud tickets from the terminal with the Atlassian CLI (`acl
 
 Use this skill when the user:
 - Pastes a Jira/Atlassian URL (e.g. `https://<site>.atlassian.net/...`)
-- References a ticket key matching `[A-Z]+-\d+` (e.g. `TIC-214`)
+- References a ticket key matching `[A-Z][A-Z0-9]+-\d+` (e.g. `TIC-214`) that belongs to Jira, see "Jira or CAOS?"
 - Mentions a Jira filter, board, or sprint
 - Asks to view, read, search, comment on, edit, transition, or create an issue
 
 Do NOT use this skill when:
 - The reference is to a different tracker (GitHub Issues, Linear, etc.)
 - The user explicitly wants the browser instead of the terminal
+
+### Jira or CAOS?
+
+CAOS card keys (`CA-142`) have the same shape as Jira keys. For a bare key, decide in this order:
+
+1. The user says "Jira", "ticket in Jira", "card" or "CAOS", or the conversation already settled it: follow that.
+2. The CAOS MCP tools (`mcp__codeaeffchen__*`) don't exist in this session: it's Jira.
+3. Otherwise look the project key up with `mcp__codeaeffchen__list-projects`. If a CAOS project has it, use the `caos` skill, otherwise continue here. If the key exists in both, ask.
 
 ## Workflow
 
